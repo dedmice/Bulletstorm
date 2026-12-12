@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enemy options</title>
+<meta name="claude:search" content="Six neon line-art designs for the enemy that fires bullets in a dodge-only bullet hell game: two dragon heads, two demon dog heads and two demonic idols. Each glows and bobs on a dark arcade playfield so the designs can be compared side by side.">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: arcade cabinet art sheet, dark and glowing.
+IDEA: a character select screen.
+PICTURE: six enemy heads glowing on mini playfields.
+COLOUR and TYPE: near-black indigo, each card in its own neon; Orbitron names, Inter notes.
+LAYOUT: modest title, three-column grid of cards, two columns then one on narrow screens.
+*/
+:root{color-scheme:dark;--bg:#07060f;--ink:#e8e6ff;--dim:#8d88b8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(ellipse at 50% 0%,#1a1240,var(--bg) 60%);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+header{padding:28px max(4vw,16px) 10px;max-width:1240px;margin:auto}
+h1{font:800 clamp(26px,4vw,40px)/1.05 Orbitron,sans-serif;margin:0 0 8px}
+header p{margin:0;color:var(--dim);max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding:20px max(4vw,16px) 48px;max-width:1240px;margin:auto}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{margin:0;border-radius:16px;background:linear-gradient(160deg,#1d1838,#0d0b1c);box-shadow:0 0 0 1px #241f45;overflow:hidden}
+.stage{aspect-ratio:1;background:#05040c;background-image:linear-gradient(#16123a 1px,transparent 1px),linear-gradient(90deg,#16123a 1px,transparent 1px);background-size:28px 28px;display:grid;place-items:center}
+svg{width:82%;overflow:visible;animation:bob 3.4s ease-in-out infinite;filter:drop-shadow(0 0 6px var(--c)) drop-shadow(0 0 18px color-mix(in srgb,var(--c) 45%,transparent))}
+.card:nth-child(2n) svg{animation-delay:-1.2s}.card:nth-child(3n) svg{animation-delay:-2.1s}
+@keyframes bob{50%{transform:translateY(-6px) rotate(1deg)}}
+.f,.fo{fill:color-mix(in srgb,var(--c) 14%,#07060f)}.f{stroke:var(--c);stroke-width:2.4;stroke-linejoin:round}.fo{stroke:color-mix(in srgb,var(--c) 14%,#07060f);stroke-width:1.5}
+.s{fill:none;stroke:var(--c);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.t{fill:none;stroke:var(--c);stroke-width:1.4;opacity:.75;stroke-linecap:round}
+.eye{fill:var(--a);animation:glow 1.8s ease-in-out infinite}
+@keyframes glow{50%{opacity:.55}}
+.tooth{fill:#fff;stroke:var(--c);stroke-width:1}
+.sock{fill:#000;stroke:var(--c);stroke-width:2}
+.crack{fill:none;stroke:var(--a);stroke-width:1.4;opacity:.8}
+.halo{fill:color-mix(in srgb,var(--a) 18%,transparent);stroke:var(--a);stroke-width:1.6;stroke-linejoin:round;transform-origin:0 0;animation:spin 40s linear infinite}
+.ring{fill:none;stroke:var(--a);stroke-width:1;opacity:.6}
+.arm{fill:none;stroke:var(--c);stroke-width:5;stroke-linecap:round}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){svg,.halo,.eye{animation:none}}
+figcaption{padding:14px 16px 18px}figcaption b{font:500 17px Orbitron,sans-serif;color:var(--c)}
+figcaption span{float:right;font-size:13px;color:var(--dim)}figcaption p{margin:6px 0 0;font-size:15px;color:#c9c4f0}
+</style></head><body>
+<header><h1>Pick your enemy</h1><p>Six options for the thing that fires at you, drawn as glowing line art to match the bullets. Tell me the number you like, or mix parts, like the hound's mane on the dragon.</p></header>
+<main class="grid">%%CARDS%%</main>
+</body></html>

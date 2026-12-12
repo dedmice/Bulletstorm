@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dodge prototype</title>
+<meta name="claude:search" content="A browser bullet hell game prototype where you cannot shoot and only dodge. Steer a tiny ship with the mouse through glowing neon rings, spirals, expanding polygons and walls of bullets for three minutes on three lives. Hold the mouse button to focus into slow motion, limited by a power bar, and right click to clear the screen. Dark arcade look with a pulsing grid, like a shoot 'em up or danmaku game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: an arcade cabinet at 2am, quiet housing, loud screen.
+IDEA: the cabinet bezel around a CRT playfield.
+PICTURE: the playfield itself, glowing bullets over a deep violet grid.
+COLOUR and TYPE: near-black indigo, hot pink and cyan bullets, yellow accent; Orbitron for HUD, Inter for notes.
+LAYOUT: modest title, playfield centred and as tall as the screen allows, controls card beside or below.
+*/
+:root{color-scheme:dark;--bg:#07060f;--ink:#e8e6ff;--dim:#8d88b8;--pink:#ff3d8b;--cyan:#3df0ff;--yel:#ffd23d;--line:#241f45}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(ellipse at 50% 0%,#1a1240 0%,var(--bg) 60%);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+header{padding:18px max(4vw,16px) 6px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{font:800 clamp(22px,3vw,32px)/1.05 Orbitron,sans-serif;margin:0;letter-spacing:.02em}
+header p{margin:0;color:var(--dim);font-size:14px}
+main{display:flex;gap:24px;justify-content:center;align-items:flex-start;padding:8px max(4vw,12px) 32px;flex-wrap:wrap}
+.cab{padding:10px;border-radius:18px;background:linear-gradient(160deg,#1d1838,#0d0b1c);box-shadow:0 0 0 1px var(--line),0 30px 80px -20px #000,0 0 60px -10px #ff3d8b33}
+#c{display:block;height:min(calc(100vh - 110px),820px);aspect-ratio:3/4;max-width:calc(100vw - 44px);border-radius:10px;background:#05040c;cursor:none;touch-action:none}
+aside{width:280px;font-size:14px;color:var(--dim)}
+aside h2{font:500 15px Orbitron,sans-serif;color:var(--ink);margin:4px 0 10px}
+aside dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0 0 18px}
+aside dt{color:var(--yel);font-weight:600;white-space:nowrap}aside dd{margin:0}
+aside small{display:block;margin-top:14px;font-size:13px}
+@media(max-width:700px){aside{width:100%}}
+</style>
+</head>
+<body>
+<header><h1>Dodge</h1><p>Prototype · level 1 of 25 · placeholder art</p></header>
+<main>
+  <div class="cab"><canvas id="c" width="540" height="720"></canvas></div>
+  <aside>
+    <h2>How to play</h2>
+    <dl>
+      <dt>Move</dt><dd>Point the mouse. The ship chases the cursor at a capped speed.</dd>
+      <dt>Focus</dt><dd>Hold the left mouse button: slow motion, slower ship, hitbox shown. Uses the power bar: about 3 seconds when full.</dd>
+      <dt>Clear</dt><dd>Right click wipes every bullet off the screen. One per level; unused clears carry over, up to 3.</dd>
+      <dt>Keys</dt><dd>WASD or arrows to move, Shift to focus, X or Space to clear.</dd>
+      <dt>Pause</dt><dd>P or Esc.</dd>
+      <dt>Test skip</dt><dd>N jumps ahead 15 seconds, to try later patterns.</dd>
+    </dl>
+    <h2>Rules</h2>
+    <p>The power bar stops refilling while you use it, then fills fully over 20 seconds. If you drain it to empty it locks until it is full again.</p>
+    <p>Survive 3:00. Only the white dot in the middle of the ship counts as a hit. 3 lives for the whole run. A hit clears nearby bullets and gives a moment of invincibility.</p>
+    <small>The timer runs on game time, so slow motion stretches the clock too.</small>
+  </aside>
+</main>
+<script>
+{
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const W=540,H=720,LEN=180,HIT_R=2.5,SPD=330,FSPD=140,SLOW=0.45,POW_USE=3,POW_FILL=20,MAX_BOMBS=3;
+const COL={pink:'#ff3d8b',cyan:'#3df0ff',yel:'#ffd23d',vio:'#a66bff',org:'#ff8a3d'};
+function fit(){const d=Math.min(devicePixelRatio||1,2);cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+fit();
+// bullet sprites
+const SPR={};
+for(const k in COL){const s=document.createElement('canvas');s.width=s.height=64;const x=s.getContext('2d');
+  const gr=x.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(.28,'#fff');gr.addColorStop(.36,COL[k]);gr.addColorStop(.55,COL[k]+'88');gr.addColorStop(1,COL[k]+'00');
+  x.fillStyle=gr;x.fillRect(0,0,64,64);SPR[k]=s}
+let bombFx=0,st,bul,parts,P,E,t,tasks,seg,flash,shake,paused,mouse,keys={},focusM=false,useKeys=false;
+function reset(){bul=[];parts=[];P={x:W/2,y:H*.82,inv:0,lives:3,pow:1,lock:false,bombs:1};E={x:W/2,y:150,a:0};t=0;seg=-1;tasks=[];flash=0;shake=0;paused=false;mouse={x:W/2,y:H*.82}}
+reset();st='title';
+// ---------- firing helpers ----------
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const mul=()=>1+0.6*(t/LEN);
+function fire(x,y,a,s,r,c,curve=0,acc=0){if(bul.length>2200)return;s*=mul();bul.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r,c,cu:curve,acc})}
+function aim(){return Math.atan2(P.y-E.y,P.x-E.x)}
+const pat={
+  ring:(n,s,c,r=6)=>{const o=rnd(0,7);for(let i=0;i<n;i++)fire(E.x,E.y,o+i*2*Math.PI/n,s,r,c)},
+  fan:(n,sp,s,c)=>{const a=aim();for(let i=0;i<n;i++)fire(E.x,E.y,a+(n>1?(i/(n-1)-.5)*sp:0),s,5,c)},
+  stream:(s,c)=>fire(E.x,E.y,aim()+rnd(-.05,.05),s,4,c),
+  spiral:(o,arms,s,c,cu=0)=>{for(let i=0;i<arms;i++)fire(E.x,E.y,o.a+i*2*Math.PI/arms,s,5,c,cu)},
+  flower:(n,k,s,c)=>{const o=rnd(0,7);for(let i=0;i<n;i++){const a=o+i*2*Math.PI/n;fire(E.x,E.y,a,s*(1+.45*Math.sin(k*a)),5,c)}},
+  poly:(sides,per,s,c,rot,star=false)=>{const v=[];for(let i=0;i<sides;i++){const a=rot+i*2*Math.PI/sides;const m=star&&i%2?.5:1;v.push([Math.cos(a)*m,Math.sin(a)*m])}
+    for(let i=0;i<sides;i++){const A=v[i],B=v[(i+1)%sides];for(let j=0;j<per;j++){const f=j/per,x=A[0]+(B[0]-A[0])*f,y=A[1]+(B[1]-A[1])*f;fire(E.x,E.y,Math.atan2(y,x),s*Math.hypot(x,y),5,c)}}},
+  wall:(s,c,gap=90)=>{const gx=Math.max(gap,Math.min(W-gap,P.x+rnd(-140,140)));for(let x=8;x<W;x+=24){if(Math.abs(x-gx)<gap/2)continue;s*=1;bul.push({x,y:-10,vx:0,vy:s*mul(),r:6,c,cu:0,acc:0})}},
+  rain:(n,s,c)=>{for(let i=0;i<n;i++)bul.push({x:rnd(0,W),y:-10,vx:rnd(-20,20),vy:s*mul()*rnd(.8,1.2),r:4,c,cu:0,acc:0})}
+};
+// ---------- level 1 script: 12 segments of 15s, ramping ----------
+const sp=()=>({a:0});
+const SEGS=[
+  ()=>[[1.6,()=>pat.ring(12,90,'cyan')]],
+  ()=>{const o=sp();return[[.11,()=>{o.a+=.33;pat.spiral(o,1,110,'pink')}]]},
+  ()=>[[1.3,()=>pat.fan(3,.5,150,'yel')],[2.2,()=>pat.ring(16,95,'cyan')]],
+  ()=>{let r=0;return[[1.9,()=>{r+=.3;pat.poly(4,7,100,'vio',r)}]]},
+  ()=>[[1.4,()=>pat.flower(36,5,100,'pink')],[2.5,()=>pat.fan(1,0,170,'yel')]],
+  ()=>{const o=sp();return[[1.8,()=>pat.wall(120,'org')],[.12,()=>{o.a-=.27;pat.spiral(o,2,100,'cyan')}]]},
+  ()=>{const o=sp(),q=sp();return[[.1,()=>{o.a+=.21;q.a-=.21;pat.spiral(o,3,105,'pink');pat.spiral(q,3,85,'cyan')}]]},
+  ()=>{let r=0;return[[1.6,()=>{r+=.5;pat.poly(10,5,115,'yel',r,true)}],[.09,()=>pat.stream(220,'pink')]]},
+  ()=>[[1.0,()=>pat.flower(48,6,110,'vio')],[1.5,()=>pat.wall(135,'org',80)],[.5,()=>pat.rain(2,120,'cyan')]],
+  ()=>{const o=sp();return[[.08,()=>{o.a+=.29;pat.spiral(o,4,120,'pink',.35)}],[1.3,()=>pat.ring(24,80,'yel',7)]]},
+  ()=>{let r=0;const o=sp();return[[1.2,()=>{r+=.35;pat.poly(6,7,110,'cyan',r)}],[.6,()=>pat.fan(5,.7,190,'pink')],[.13,()=>{o.a-=.4;pat.spiral(o,2,95,'vio',-.25)}]]},
+  ()=>{let r=0;const o=sp();return[[.07,()=>{o.a+=.23;pat.spiral(o,5,125,'pink',.3)}],[1.1,()=>{r+=.4;pat.poly(5,6,105,'yel',r,false)}],[1.6,()=>pat.flower(40,4,95,'cyan')],[.35,()=>pat.rain(2,140,'org')]]}
+];
+// ---------- input ----------
+function toCv(e){const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)/b.width*W,y:(e.clientY-b.top)/b.height*H}}
+addEventListener('pointermove',e=>{mouse=toCv(e);useKeys=false});
+cv.addEventListener('pointerdown',e=>{e.preventDefault();mouse=toCv(e);useKeys=false;if(e.button===0)focusM=true;if(e.button===2)bomb();if(st!=='play'){focusM=false}});
+addEventListener('pointerup',e=>{if(e.button===0)focusM=false;if(st==='title'||st==='over'||st==='win'){reset();st='play'}else if(paused){paused=false}});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();
+  const k=e.key.toLowerCase();if((k==='p'||k==='escape')&&st==='play')paused=!paused;if(k==='n'&&st==='play'&&!paused){t=Math.min(LEN-1,(Math.floor(t/15)+1)*15);bul.length=0}
+  if((k==='enter'||k===' ')&&st!=='play'){reset();st='play'}else if(k==='x'||k===' ')bomb()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+addEventListener('blur',()=>{if(st==='play')paused=true;keys={};focusM=false});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&st==='play')paused=true});
+const wantF=()=>focusM||keys.shift;
+const focusing=()=>st==='play'&&wantF()&&!P.lock&&P.pow>0;
+function bomb(){if(st!=='play'||paused||P.bombs<=0)return;P.bombs--;bombFx=1;shake=10;for(const b of bul)burst(b.x,b.y,COL[b.c],2,160);bul.length=0}
+// ---------- update ----------
+function burst(x,y,c,n,s){for(let i=0;i<n;i++){const a=rnd(0,7),v=rnd(.2,1)*s;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:rnd(.3,.8),c})}}
+function update(dt){
+  const f=focusing(),gs=f?SLOW:1,gdt=dt*gs;
+  // power bar: 3s of slow motion, 20s to refill, locked when empty until full
+  if(f){P.pow=Math.max(0,P.pow-dt/POW_USE);if(P.pow<=0)P.lock=true}
+  else{P.pow=Math.min(1,P.pow+dt/POW_FILL);if(P.lock&&P.pow>=1)P.lock=false}
+  // player (real time, so focus is an advantage)
+  let kx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),ky=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+  const mx=f?FSPD:SPD;
+  if(kx||ky){useKeys=true;const l=Math.hypot(kx,ky);P.x+=kx/l*mx*dt;P.y+=ky/l*mx*dt;mouse={x:P.x,y:P.y}}
+  else if(!useKeys){const dx=mouse.x-P.x,dy=mouse.y-P.y,d=Math.hypot(dx,dy);if(d>.5){const s=Math.min(d,mx*dt);P.x+=dx/d*s;P.y+=dy/d*s}}
+  P.x=Math.max(8,Math.min(W-8,P.x));P.y=Math.max(8,Math.min(H-8,P.y));
+  if(P.inv>0)P.inv-=dt;
+  // clock and script
+  t+=gdt;
+  const si=Math.min(SEGS.length-1,Math.floor(t/15));
+  if(si!==seg){seg=si;tasks=SEGS[si]().map(([p,fn])=>({p,fn,acc:p*.6}))}
+  for(const k of tasks){k.acc+=gdt;while(k.acc>=k.p){k.acc-=k.p;k.fn()}}
+  E.a+=gdt;E.x=W/2+Math.sin(t*.37)*120;E.y=150+Math.sin(t*.53)*40;
+  // bullets
+  let hit=false;const hr=HIT_R;
+  for(let i=bul.length-1;i>=0;i--){const b=bul[i];
+    if(b.cu){const c=Math.cos(b.cu*gdt),s=Math.sin(b.cu*gdt),vx=b.vx*c-b.vy*s;b.vy=b.vx*s+b.vy*c;b.vx=vx}
+    b.x+=b.vx*gdt;b.y+=b.vy*gdt;
+    if(b.x<-30||b.x>W+30||b.y<-40||b.y>H+30){bul[i]=bul[bul.length-1];bul.pop();continue}
+    if(P.inv<=0){const dx=b.x-P.x,dy=b.y-P.y,rr=b.r*.62+hr;if(dx*dx+dy*dy<rr*rr)hit=true}}
+  if(hit){P.lives--;P.inv=2.4;flash=1;shake=14;burst(P.x,P.y,'#fff',60,380);
+    bul=bul.filter(b=>{const d=Math.hypot(b.x-P.x,b.y-P.y);if(d<150){burst(b.x,b.y,COL[b.c],2,90);return false}return true});
+    if(P.lives<=0){st='over';burst(P.x,P.y,COL.pink,120,500)}}
+  if(t>=LEN&&st==='play'){st='win';for(const b of bul)burst(b.x,b.y,COL[b.c],1,120);bul=[]}
+}
+function updParts(dt){for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.l-=dt;if(p.l<=0){parts[i]=parts[parts.length-1];parts.pop()}}
+  flash=Math.max(0,flash-dt*2.5);bombFx=Math.max(0,bombFx-dt*1.8);shake=Math.max(0,shake-dt*40)}
+// ---------- draw ----------
+function grid(){const f=focusing()&&st==='play';g.strokeStyle=f?'#2a1f5c':'#16123a';g.lineWidth=1;const o=(performance.now()/40)%40;g.beginPath();
+  for(let x=0;x<=W;x+=40){g.moveTo(x,0);g.lineTo(x,H)}for(let y=-40+o;y<=H;y+=40){g.moveTo(0,y);g.lineTo(W,y)}g.stroke()}
+function core(){g.save();g.translate(E.x,E.y);g.globalCompositeOperation='lighter';
+  for(let i=0;i<3;i++){g.rotate(E.a*(i%2?-1:1)*.8);g.strokeStyle=['#a66bff','#ff3d8b','#3df0ff'][i];g.lineWidth=2;g.shadowColor=g.strokeStyle;g.shadowBlur=12;const r=34-i*9,n=[6,4,3][i];
+    g.beginPath();for(let k=0;k<=n;k++){const a=k*2*Math.PI/n;k?g.lineTo(Math.cos(a)*r,Math.sin(a)*r):g.moveTo(Math.cos(a)*r,Math.sin(a)*r)}g.stroke()}
+  g.restore()}
+function ship(){if(P.inv>0&&Math.floor(P.inv*14)%2)return;const f=focusing();g.save();g.translate(P.x,P.y);
+  g.fillStyle='#3df0ff';g.shadowColor='#3df0ff';g.shadowBlur=14;g.beginPath();g.moveTo(0,-14);g.lineTo(10,10);g.lineTo(0,5);g.lineTo(-10,10);g.closePath();g.globalAlpha=.85;g.fill();g.globalAlpha=1;
+  if(f){g.rotate(performance.now()/500);g.strokeStyle='#ffd23d';g.lineWidth=1.5;g.shadowColor='#ffd23d';g.beginPath();g.arc(0,0,11,0,Math.PI*1.5);g.stroke();g.rotate(0)}
+  g.shadowBlur=0;g.fillStyle='#fff';g.strokeStyle='#ff3d8b';g.lineWidth=1.5;g.beginPath();g.arc(0,0,HIT_R+(f?1:0),0,7);g.fill();g.stroke();g.restore()}
+function hud(){g.font='800 15px Orbitron,sans-serif';g.textBaseline='top';g.fillStyle='#e8e6ff';g.textAlign='left';g.fillText('LEVEL 1 / 25',14,14);
+  const rem=Math.max(0,LEN-t),m=Math.floor(rem/60),s=Math.floor(rem%60);g.textAlign='center';g.font='800 26px Orbitron,sans-serif';g.fillStyle=rem<15?'#ffd23d':'#fff';g.fillText(m+':'+String(s).padStart(2,'0'),W/2,10);
+  g.textAlign='right';for(let i=0;i<3;i++){const x=W-18-i*24,on=i<P.lives;g.save();g.translate(x,24);g.rotate(Math.PI/4);g.fillStyle=on?'#ff3d8b':'transparent';g.strokeStyle=on?'#ff3d8b':'#4a4370';g.lineWidth=1.5;g.fillRect(-6,-6,12,12);g.strokeRect(-6,-6,12,12);g.restore()}
+  // power bar
+  const bx=14,by=H-30,bw=150;g.textAlign='left';g.font='800 11px Orbitron,sans-serif';const lk=P.lock,blink=lk&&Math.floor(performance.now()/250)%2;
+  g.fillStyle=lk?'#ff3d8b':'#ffd23d';g.fillText(lk?'SLOW · RECHARGING':'SLOW',bx,by-16);g.fillStyle='#ffffff18';g.fillRect(bx,by,bw,8);
+  g.fillStyle=lk?(blink?'#ff3d8b':'#a02a5c'):'#ffd23d';g.shadowColor=g.fillStyle;g.shadowBlur=focusing()?12:0;g.fillRect(bx,by,bw*P.pow,8);g.shadowBlur=0;
+  // screen clears
+  g.textAlign='right';g.fillStyle='#3df0ff';g.fillText('CLEAR',W-14,by-16);for(let i=0;i<MAX_BOMBS;i++){const x=W-20-i*20,on=i<P.bombs;g.beginPath();g.arc(x,by+4,6,0,7);g.strokeStyle=on?'#3df0ff':'#3a3566';g.lineWidth=1.5;g.stroke();if(on){g.fillStyle='#3df0ff';g.beginPath();g.arc(x,by+4,3,0,7);g.fill()}}
+  g.fillStyle='#ffffff22';g.fillRect(0,H-4,W,4);g.fillStyle='#3df0ff';g.fillRect(0,H-4,W*Math.min(1,t/LEN),4)}
+function center(a,b,c){g.fillStyle='rgba(5,4,12,.72)';g.fillRect(0,0,W,H);g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';g.font='800 40px Orbitron,sans-serif';g.fillText(a,W/2,H/2-40);
+  g.font='600 17px Inter,sans-serif';g.fillStyle='#c9c4f0';g.fillText(b,W/2,H/2+10);g.fillStyle='#ffd23d';g.fillText(c,W/2,H/2+44)}
+function draw(){g.save();if(shake)g.translate(rnd(-shake,shake)*.5,rnd(-shake,shake)*.5);g.fillStyle='#05040c';g.fillRect(-20,-20,W+40,H+40);grid();
+  if(st!=='title')core();
+  g.globalCompositeOperation='lighter';for(const b of bul){const s=b.r*3.2;g.drawImage(SPR[b.c],b.x-s,b.y-s,s*2,s*2)}
+  for(const p of parts){g.globalAlpha=Math.max(0,p.l*1.4);g.fillStyle=p.c;g.fillRect(p.x-1.5,p.y-1.5,3,3)}g.globalAlpha=1;g.globalCompositeOperation='source-over';
+  if(st==='play'||st==='win')ship();
+  if(st!=='play'&&st!=='title'||st==='play')hud();
+  if(bombFx){g.strokeStyle='rgba(61,240,255,'+bombFx+')';g.lineWidth=6;g.beginPath();g.arc(P.x,P.y,(1-bombFx)*900,0,7);g.stroke();g.fillStyle='rgba(61,240,255,'+bombFx*.18+')';g.fillRect(0,0,W,H)}
+  if(flash){g.fillStyle='rgba(255,61,139,'+flash*.35+')';g.fillRect(0,0,W,H)}
+  if(st==='play'&&!useKeys){g.strokeStyle='#ffffff55';g.lineWidth=1;g.beginPath();g.arc(mouse.x,mouse.y,6,0,7);g.stroke()}
+  g.restore();
+  if(st==='title')center('DODGE','No guns. Survive 3:00 on 3 lives.','Click to start');
+  if(paused)center('PAUSED','Hold the mouse button to focus.','Click or press P to resume');
+  if(st==='over')center('RUN OVER','You lasted '+Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')+' on level 1.','Click to try again');
+  if(st==='win')center('LEVEL CLEAR','Levels 2 to 25 come in a later build.','Click to play again')}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(st==='play'&&!paused)update(dt);if(!paused)updParts(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

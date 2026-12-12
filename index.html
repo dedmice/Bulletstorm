@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dodge prototype</title>
+<meta name="claude:search" content="A browser bullet hell game prototype where you cannot shoot and only dodge. Steer a tiny ship with the mouse through glowing neon rings, spirals, expanding polygons and walls of bullets for 90 seconds a level on three lives. Hold the mouse button to focus into slow motion, limited by a power bar, and right click to clear the screen. Dark arcade look with a pulsing grid, like a shoot 'em up or danmaku game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: an arcade cabinet at 2am, quiet housing, loud screen.
+IDEA: the cabinet bezel around a CRT playfield.
+PICTURE: the playfield itself, glowing bullets over a deep violet grid.
+COLOUR and TYPE: near-black indigo, hot pink and cyan bullets, yellow accent; Orbitron for HUD, Inter for notes.
+LAYOUT: modest title, playfield centred and as tall as the screen allows, controls card beside or below.
+*/
+:root{color-scheme:dark;--bg:#07060f;--ink:#e8e6ff;--dim:#8d88b8;--pink:#ff3d8b;--cyan:#3df0ff;--yel:#ffd23d;--line:#241f45}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(ellipse at 50% 0%,#1a1240 0%,var(--bg) 60%);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+header{padding:18px max(4vw,16px) 6px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{font:800 clamp(22px,3vw,32px)/1.05 Orbitron,sans-serif;margin:0;letter-spacing:.02em}
+header p{margin:0;color:var(--dim);font-size:14px}
+main{display:flex;gap:24px;justify-content:center;align-items:flex-start;padding:8px max(4vw,12px) 32px;flex-wrap:wrap}
+.cab{padding:10px;border-radius:18px;background:linear-gradient(160deg,#1d1838,#0d0b1c);box-shadow:0 0 0 1px var(--line),0 30px 80px -20px #000,0 0 60px -10px #ff3d8b33}
+#c{display:block;height:min(calc(100vh - 110px),820px);aspect-ratio:3/4;max-width:calc(100vw - 44px);border-radius:10px;background:#05040c;cursor:none;touch-action:none}
+aside{width:280px;font-size:14px;color:var(--dim)}
+aside h2{font:500 15px Orbitron,sans-serif;color:var(--ink);margin:4px 0 10px}
+aside dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0 0 18px}
+aside dt{color:var(--yel);font-weight:600;white-space:nowrap}aside dd{margin:0}
+aside small{display:block;margin-top:14px;font-size:13px}
+@media(max-width:700px){aside{width:100%}}
+</style>
+</head>
+<body>
+<header><h1>Dodge</h1><p>Prototype · 25 levels on one set of 3 lives · each level has its own waves and colours</p></header>
+<main>
+  <div class="cab"><canvas id="c" width="540" height="720"></canvas></div>
+  <aside>
+    <h2>How to play</h2>
+    <dl>
+      <dt>Move</dt><dd>Point the mouse. The ship chases the cursor at a capped speed.</dd>
+      <dt>Focus</dt><dd>Hold the left mouse button: slow motion, slower ship, hitbox shown. Uses the power bar: about 3 seconds when full.</dd>
+      <dt>Clear</dt><dd>Right click wipes every bullet off the screen. One per level; unused clears carry over, up to 3.</dd>
+      <dt>Keys</dt><dd>WASD or arrows to move, Shift to focus, X or Space to clear.</dd>
+      <dt>Pause</dt><dd>P or Esc.</dd>
+      <dt>Test skip</dt><dd>N jumps ahead to the next wave, to try later patterns.</dd>
+    </dl>
+    <h2>Rules</h2>
+    <p>The power bar stops refilling while you use it, then fills fully over 20 seconds. If you drain it to empty it locks until it is full again.</p>
+    <p>Survive 1:30 per level. Only the white dot in the middle of the ship counts as a hit. 3 lives for the whole run. A hit clears nearby bullets and gives a moment of invincibility.</p>
+    <small>The timer runs on game time, so slow motion stretches the clock too.</small>
+  </aside>
+</main>
+<script>
+{
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const W=540,H=720,LEN=90,HIT_R=2.5,SPD=330,FSPD=140,SLOW=0.45,POW_USE=3,POW_FILL=20,MAX_BOMBS=3;
+const COL={pink:'#ff3d8b',cyan:'#3df0ff',yel:'#ffd23d',vio:'#a66bff',org:'#ff8a3d',red:'#ff2a3d',blue:'#4d7dff',lime:'#a6ff3d',white:'#e8e8ff',mag:'#ff3df0',teal:'#3dffb8'};
+function fit(){const d=Math.min(devicePixelRatio||1,2);cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+fit();
+// bullet sprites
+const SPR={},SPRB={};
+for(const k in COL){const s=document.createElement('canvas');s.width=s.height=64;const x=s.getContext('2d');
+  const gr=x.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'#fff');gr.addColorStop(.345,'#fff');gr.addColorStop(.44,COL[k]);gr.addColorStop(.62,COL[k]+'66');gr.addColorStop(1,COL[k]+'00');
+  x.fillStyle=gr;x.fillRect(0,0,64,64);SPR[k]=s;
+  // big bullets (r>=6): same core, half the glow
+  const s2=document.createElement('canvas');s2.width=s2.height=64;const y=s2.getContext('2d');const g2=y.createRadialGradient(32,32,0,32,32,32);
+  g2.addColorStop(0,'#fff');g2.addColorStop(.48,'#fff');g2.addColorStop(.61,COL[k]);g2.addColorStop(.8,COL[k]+'33');g2.addColorStop(1,COL[k]+'00');y.fillStyle=g2;y.fillRect(0,0,64,64);SPRB[k]=s2}
+// enemy sprites: rotate one per level, looping after the sixth
+const ENEMIES=[{"name": "Storm dragon", "c": "#3df0ff", "mouth": 66, "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSItMTEwIC0xMTAgMjIwIDIyMCIgd2lkdGg9IjQ0MCIgaGVpZ2h0PSI0NDAiPjxzdHlsZT4uZiwuZm97ZmlsbDojMGYyNzMxfS5me3N0cm9rZTojM2RmMGZmO3N0cm9rZS13aWR0aDoyLjQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kfS5mb3tzdHJva2U6IzBmMjczMTtzdHJva2Utd2lkdGg6MS41fS5ze2ZpbGw6bm9uZTtzdHJva2U6IzNkZjBmZjtzdHJva2Utd2lkdGg6Mi40O3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbGluZWNhcDpyb3VuZH0udHtmaWxsOm5vbmU7c3Ryb2tlOiMzZGYwZmY7c3Ryb2tlLXdpZHRoOjEuNDtvcGFjaXR5Oi43NTtzdHJva2UtbGluZWNhcDpyb3VuZH0uZXlle2ZpbGw6I2ZmZDIzZH0udG9vdGh7ZmlsbDojZmZmO3N0cm9rZTojM2RmMGZmO3N0cm9rZS13aWR0aDoxfS5zb2Nre2ZpbGw6IzAwMDtzdHJva2U6IzNkZjBmZjtzdHJva2Utd2lkdGg6Mn0uY3JhY2t7ZmlsbDpub25lO3N0cm9rZTojZmZkMjNkO3N0cm9rZS13aWR0aDoxLjQ7b3BhY2l0eTouOH0uaGFsb3tmaWxsOiNmZmQyM2Q7ZmlsbC1vcGFjaXR5Oi4xODtzdHJva2U6I2ZmZDIzZDtzdHJva2Utd2lkdGg6MS42O3N0cm9rZS1saW5lam9pbjpyb3VuZH0ucmluZ3tmaWxsOm5vbmU7c3Ryb2tlOiNmZmQyM2Q7c3Ryb2tlLXdpZHRoOjE7b3BhY2l0eTouNn0uYXJte2ZpbGw6bm9uZTtzdHJva2U6IzNkZjBmZjtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpyb3VuZH08L3N0eWxlPjxnIGlkPSJkMWgiPjxwYXRoIGNsYXNzPSJmIiBkPSJNMzAgLTQ0IEM1OCAtNzIgNzggLTg4IDk2IC05NiBDODAgLTcwIDY0IC01MCA0NiAtMzAgWiIvPjxwYXRoIGNsYXNzPSJmIiBkPSJNNDAgLTI2IEM2MiAtMzYgNzYgLTQwIDkwIC0zOCBDNzQgLTMwIDYyIC0yMiA0OCAtMTIgWiIvPjxwYXRoIGNsYXNzPSJmIiBkPSJNNDYgLTQgQzcwIDIgODYgMTggOTYgMzggQzc2IDI4IDYyIDIyIDQ3IDE0IFoiLz48cGF0aCBjbGFzcz0iZm8iIGQ9Ik0wIC01OCBDMjggLTU4IDQ2IC00MiA0OCAtMTYgQzUwIDYgNDAgMjggMjggNDYgTDE2IDcwIEwwIDc0IFoiLz48cGF0aCBjbGFzcz0icyIgZD0iTTAgLTU4IEMyOCAtNTggNDYgLTQyIDQ4IC0xNiBDNTAgNiA0MCAyOCAyOCA0NiBMMTYgNzAgTDAgNzQiLz48cGF0aCBjbGFzcz0iZiIgZD0iTTYgLTI4IEw0MCAtMzQgTDMyIC0yMCBaIi8+PHBhdGggY2xhc3M9ImV5ZSIgZD0iTTE0IC0xNiBMMzQgLTIwIEwyOCAtMTAgWiIvPjxwYXRoIGNsYXNzPSJ0IiBkPSJNNSA0MiBMMTIgNDgiLz48cGF0aCBjbGFzcz0idCIgZD0iTTE0IC00NSBsOCA2IE0yMCAtMiBsOCA2IE0xNCAxNCBsOCA2Ii8+PHBhdGggY2xhc3M9InMiIGQ9Ik00IDYwIEw4IDcwIEwxMiA2MSBNMTQgNTYgTDE4IDY1IEwyMSA1NCIvPjxwYXRoIGNsYXNzPSJ0IiBkPSJNMjAgNTIgQzQwIDY0IDUwIDgyIDcwIDk0Ii8+PC9nPjx1c2UgeGxpbms6aHJlZj0iI2QxaCIgdHJhbnNmb3JtPSJzY2FsZSgtMSAxKSIvPjxjaXJjbGUgY2xhc3M9ImV5ZSIgY3g9IjAiIGN5PSI2NiIgcj0iNSIvPjwvc3ZnPg=="}, {"name": "Bone wyrm", "c": "#ff8a3d", "mouth": 74, "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSItMTEwIC0xMTAgMjIwIDIyMCIgd2lkdGg9IjQ0MCIgaGVpZ2h0PSI0NDAiPjxzdHlsZT4uZiwuZm97ZmlsbDojMmExODE1fS5me3N0cm9rZTojZmY4YTNkO3N0cm9rZS13aWR0aDoyLjQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kfS5mb3tzdHJva2U6IzJhMTgxNTtzdHJva2Utd2lkdGg6MS41fS5ze2ZpbGw6bm9uZTtzdHJva2U6I2ZmOGEzZDtzdHJva2Utd2lkdGg6Mi40O3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbGluZWNhcDpyb3VuZH0udHtmaWxsOm5vbmU7c3Ryb2tlOiNmZjhhM2Q7c3Ryb2tlLXdpZHRoOjEuNDtvcGFjaXR5Oi43NTtzdHJva2UtbGluZWNhcDpyb3VuZH0uZXlle2ZpbGw6I2ZmZDIzZH0udG9vdGh7ZmlsbDojZmZmO3N0cm9rZTojZmY4YTNkO3N0cm9rZS13aWR0aDoxfS5zb2Nre2ZpbGw6IzAwMDtzdHJva2U6I2ZmOGEzZDtzdHJva2Utd2lkdGg6Mn0uY3JhY2t7ZmlsbDpub25lO3N0cm9rZTojZmZkMjNkO3N0cm9rZS13aWR0aDoxLjQ7b3BhY2l0eTouOH0uaGFsb3tmaWxsOiNmZmQyM2Q7ZmlsbC1vcGFjaXR5Oi4xODtzdHJva2U6I2ZmZDIzZDtzdHJva2Utd2lkdGg6MS42O3N0cm9rZS1saW5lam9pbjpyb3VuZH0ucmluZ3tmaWxsOm5vbmU7c3Ryb2tlOiNmZmQyM2Q7c3Ryb2tlLXdpZHRoOjE7b3BhY2l0eTouNn0uYXJte2ZpbGw6bm9uZTtzdHJva2U6I2ZmOGEzZDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpyb3VuZH08L3N0eWxlPjxnIGlkPSJkMmgiPjxwYXRoIGNsYXNzPSJmIiBkPSJNMjAgLTUwIEwyOCAtOTIgTDM2IC01MSBaIi8+PHBhdGggY2xhc3M9ImYiIGQ9Ik0zOCAtNDQgTDYwIC04NCBMNTQgLTM4IFoiLz48cGF0aCBjbGFzcz0iZiIgZD0iTTUyIC0yNiBMODggLTU2IEw1NCAtOCBaIi8+PHBhdGggY2xhc3M9ImYiIGQ9Ik00OCA0IEw4NCAxNiBMNDIgMjIgWiIvPjxwYXRoIGNsYXNzPSJmbyIgZD0iTTAgLTUwIEwzMCAtNTIgTDUyIC0zMCBMNTAgMCBMMzggMjIgTDMwIDUwIEwxNCA2NiBMMCA2NiBaIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik0wIC01MCBMMzAgLTUyIEw1MiAtMzAgTDUwIDAgTDM4IDIyIEwzMCA1MCBMMTQgNjYgTDAgNjYiLz48cGF0aCBjbGFzcz0ic29jayIgZD0iTTEwIC0yNCBMMzYgLTMwIEw0MCAtMTIgTDE4IC04IFoiLz48Y2lyY2xlIGNsYXNzPSJleWUiIGN4PSIyNyIgY3k9Ii0xOCIgcj0iNCIvPjxwYXRoIGNsYXNzPSJmIiBkPSJNNCAyNiBMMTIgMTggTDEyIDMyIFoiLz48cGF0aCBjbGFzcz0icyIgZD0iTTYgNTQgTDEwIDY0IEwxNCA1NCBNMTggNTAgTDIyIDYwIEwyNiA0OCIvPjxwYXRoIGNsYXNzPSJjcmFjayIgZD0iTTMwIC00MCBsLTYgMTAgbDQgNiBNNDQgLTggbC04IDQiLz48L2c+PHVzZSB4bGluazpocmVmPSIjZDJoIiB0cmFuc2Zvcm09InNjYWxlKC0xIDEpIi8+PGVsbGlwc2UgY2xhc3M9ImV5ZSIgY3g9IjAiIGN5PSI3NCIgcng9IjEwIiByeT0iNSIvPjwvc3ZnPg=="}, {"name": "Hellhound", "c": "#ff3d8b", "mouth": 70, "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSItMTEwIC0xMTAgMjIwIDIyMCIgd2lkdGg9IjQ0MCIgaGVpZ2h0PSI0NDAiPjxzdHlsZT4uZiwuZm97ZmlsbDojMmEwZTIwfS5me3N0cm9rZTojZmYzZDhiO3N0cm9rZS13aWR0aDoyLjQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kfS5mb3tzdHJva2U6IzJhMGUyMDtzdHJva2Utd2lkdGg6MS41fS5ze2ZpbGw6bm9uZTtzdHJva2U6I2ZmM2Q4YjtzdHJva2Utd2lkdGg6Mi40O3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbGluZWNhcDpyb3VuZH0udHtmaWxsOm5vbmU7c3Ryb2tlOiNmZjNkOGI7c3Ryb2tlLXdpZHRoOjEuNDtvcGFjaXR5Oi43NTtzdHJva2UtbGluZWNhcDpyb3VuZH0uZXlle2ZpbGw6I2ZmZDIzZH0udG9vdGh7ZmlsbDojZmZmO3N0cm9rZTojZmYzZDhiO3N0cm9rZS13aWR0aDoxfS5zb2Nre2ZpbGw6IzAwMDtzdHJva2U6I2ZmM2Q4YjtzdHJva2Utd2lkdGg6Mn0uY3JhY2t7ZmlsbDpub25lO3N0cm9rZTojZmZkMjNkO3N0cm9rZS13aWR0aDoxLjQ7b3BhY2l0eTouOH0uaGFsb3tmaWxsOiNmZmQyM2Q7ZmlsbC1vcGFjaXR5Oi4xODtzdHJva2U6I2ZmZDIzZDtzdHJva2Utd2lkdGg6MS42O3N0cm9rZS1saW5lam9pbjpyb3VuZH0ucmluZ3tmaWxsOm5vbmU7c3Ryb2tlOiNmZmQyM2Q7c3Ryb2tlLXdpZHRoOjE7b3BhY2l0eTouNn0uYXJte2ZpbGw6bm9uZTtzdHJva2U6I2ZmM2Q4YjtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpyb3VuZH08L3N0eWxlPjxnIGlkPSJkM2giPjxwYXRoIGNsYXNzPSJmIiBkPSJNMjIgLTQwIEw0NiAtOTggTDU4IC0yOCBaIi8+PHBhdGggY2xhc3M9InQiIGQ9Ik0zMiAtNDYgTDQ1IC04NCBMNTAgLTQwIi8+PHBhdGggY2xhc3M9ImYiIGQ9Ik01NiAtMTQgTDg0IC04IEw1OCA0IEw4NiAxOCBMNTQgMjIgTDc4IDM4IEw0NCA0MCBaIi8+PHBhdGggY2xhc3M9ImZvIiBkPSJNMCAtNTIgQzMwIC01MiA1NCAtMzYgNTggLTYgQzYwIDIwIDQ2IDQwIDMwIDU0IEwxOCA3NiBMMCA4MCBaIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik0wIC01MiBDMzAgLTUyIDU0IC0zNiA1OCAtNiBDNjAgMjAgNDYgNDAgMzAgNTQgTDE4IDc2IEwwIDgwIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik02IC0yNCBMMzggLTM4Ii8+PHBhdGggY2xhc3M9ImV5ZSIgZD0iTTEwIC0xNiBMMzYgLTI2IEwzMCAtMTAgWiIvPjxwYXRoIGNsYXNzPSJ0IiBkPSJNMTIgMzAgQzE2IDQwIDE0IDUwIDggNTgiLz48cGF0aCBjbGFzcz0idG9vdGgiIGQ9Ik0xMCA2NCBMMTQgODYgTDE5IDY0IFoiLz48cGF0aCBjbGFzcz0idCIgZD0iTTIwIDYyIEwyMyA3MCBMMjYgNjAiLz48L2c+PHVzZSB4bGluazpocmVmPSIjZDNoIiB0cmFuc2Zvcm09InNjYWxlKC0xIDEpIi8+PGVsbGlwc2UgY2xhc3M9ImYiIGN4PSIwIiBjeT0iNDYiIHJ4PSI5IiByeT0iNiIvPjxlbGxpcHNlIGNsYXNzPSJleWUiIGN4PSIwIiBjeT0iLTM0IiByeD0iNCIgcnk9IjgiLz48L3N2Zz4="}, {"name": "Three-headed hound", "c": "#ff5a3d", "mouth": 42, "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSItMTEwIC0xMTAgMjIwIDIyMCIgd2lkdGg9IjQ0MCIgaGVpZ2h0PSI0NDAiPjxzdHlsZT4uZiwuZm97ZmlsbDojMmExMjE1fS5me3N0cm9rZTojZmY1YTNkO3N0cm9rZS13aWR0aDoyLjQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kfS5mb3tzdHJva2U6IzJhMTIxNTtzdHJva2Utd2lkdGg6MS41fS5ze2ZpbGw6bm9uZTtzdHJva2U6I2ZmNWEzZDtzdHJva2Utd2lkdGg6Mi40O3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbGluZWNhcDpyb3VuZH0udHtmaWxsOm5vbmU7c3Ryb2tlOiNmZjVhM2Q7c3Ryb2tlLXdpZHRoOjEuNDtvcGFjaXR5Oi43NTtzdHJva2UtbGluZWNhcDpyb3VuZH0uZXlle2ZpbGw6I2ZmZTA2Nn0udG9vdGh7ZmlsbDojZmZmO3N0cm9rZTojZmY1YTNkO3N0cm9rZS13aWR0aDoxfS5zb2Nre2ZpbGw6IzAwMDtzdHJva2U6I2ZmNWEzZDtzdHJva2Utd2lkdGg6Mn0uY3JhY2t7ZmlsbDpub25lO3N0cm9rZTojZmZlMDY2O3N0cm9rZS13aWR0aDoxLjQ7b3BhY2l0eTouOH0uaGFsb3tmaWxsOiNmZmUwNjY7ZmlsbC1vcGFjaXR5Oi4xODtzdHJva2U6I2ZmZTA2NjtzdHJva2Utd2lkdGg6MS42O3N0cm9rZS1saW5lam9pbjpyb3VuZH0ucmluZ3tmaWxsOm5vbmU7c3Ryb2tlOiNmZmUwNjY7c3Ryb2tlLXdpZHRoOjE7b3BhY2l0eTouNn0uYXJte2ZpbGw6bm9uZTtzdHJva2U6I2ZmNWEzZDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpyb3VuZH08L3N0eWxlPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKC02MiAyNikgc2NhbGUoLjU1KSI+PGcgaWQ9ImQ0YWgiPjxwYXRoIGNsYXNzPSJmIiBkPSJNMjIgLTQwIEw0NiAtOTggTDU4IC0yOCBaIi8+PHBhdGggY2xhc3M9InQiIGQ9Ik0zMiAtNDYgTDQ1IC04NCBMNTAgLTQwIi8+PHBhdGggY2xhc3M9ImYiIGQ9Ik01NiAtMTQgTDg0IC04IEw1OCA0IEw4NiAxOCBMNTQgMjIgTDc4IDM4IEw0NCA0MCBaIi8+PHBhdGggY2xhc3M9ImZvIiBkPSJNMCAtNTIgQzMwIC01MiA1NCAtMzYgNTggLTYgQzYwIDIwIDQ2IDQwIDMwIDU0IEwxOCA3NiBMMCA4MCBaIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik0wIC01MiBDMzAgLTUyIDU0IC0zNiA1OCAtNiBDNjAgMjAgNDYgNDAgMzAgNTQgTDE4IDc2IEwwIDgwIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik02IC0yNCBMMzggLTM4Ii8+PHBhdGggY2xhc3M9ImV5ZSIgZD0iTTEwIC0xNiBMMzYgLTI2IEwzMCAtMTAgWiIvPjxwYXRoIGNsYXNzPSJ0IiBkPSJNMTIgMzAgQzE2IDQwIDE0IDUwIDggNTgiLz48cGF0aCBjbGFzcz0idG9vdGgiIGQ9Ik0xMCA2NCBMMTQgODYgTDE5IDY0IFoiLz48cGF0aCBjbGFzcz0idCIgZD0iTTIwIDYyIEwyMyA3MCBMMjYgNjAiLz48L2c+PHVzZSB4bGluazpocmVmPSIjZDRhaCIgdHJhbnNmb3JtPSJzY2FsZSgtMSAxKSIvPjxlbGxpcHNlIGNsYXNzPSJmIiBjeD0iMCIgY3k9IjQ2IiByeD0iOSIgcnk9IjYiLz48ZWxsaXBzZSBjbGFzcz0iZXllIiBjeD0iMCIgY3k9Ii0zNCIgcng9IjQiIHJ5PSI4Ii8+PC9nPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDYyIDI2KSBzY2FsZSguNTUpIj48ZyBpZD0iZDRiaCI+PHBhdGggY2xhc3M9ImYiIGQ9Ik0yMiAtNDAgTDQ2IC05OCBMNTggLTI4IFoiLz48cGF0aCBjbGFzcz0idCIgZD0iTTMyIC00NiBMNDUgLTg0IEw1MCAtNDAiLz48cGF0aCBjbGFzcz0iZiIgZD0iTTU2IC0xNCBMODQgLTggTDU4IDQgTDg2IDE4IEw1NCAyMiBMNzggMzggTDQ0IDQwIFoiLz48cGF0aCBjbGFzcz0iZm8iIGQ9Ik0wIC01MiBDMzAgLTUyIDU0IC0zNiA1OCAtNiBDNjAgMjAgNDYgNDAgMzAgNTQgTDE4IDc2IEwwIDgwIFoiLz48cGF0aCBjbGFzcz0icyIgZD0iTTAgLTUyIEMzMCAtNTIgNTQgLTM2IDU4IC02IEM2MCAyMCA0NiA0MCAzMCA1NCBMMTggNzYgTDAgODAiLz48cGF0aCBjbGFzcz0icyIgZD0iTTYgLTI0IEwzOCAtMzgiLz48cGF0aCBjbGFzcz0iZXllIiBkPSJNMTAgLTE2IEwzNiAtMjYgTDMwIC0xMCBaIi8+PHBhdGggY2xhc3M9InQiIGQ9Ik0xMiAzMCBDMTYgNDAgMTQgNTAgOCA1OCIvPjxwYXRoIGNsYXNzPSJ0b290aCIgZD0iTTEwIDY0IEwxNCA4NiBMMTkgNjQgWiIvPjxwYXRoIGNsYXNzPSJ0IiBkPSJNMjAgNjIgTDIzIDcwIEwyNiA2MCIvPjwvZz48dXNlIHhsaW5rOmhyZWY9IiNkNGJoIiB0cmFuc2Zvcm09InNjYWxlKC0xIDEpIi8+PGVsbGlwc2UgY2xhc3M9ImYiIGN4PSIwIiBjeT0iNDYiIHJ4PSI5IiByeT0iNiIvPjxlbGxpcHNlIGNsYXNzPSJleWUiIGN4PSIwIiBjeT0iLTM0IiByeD0iNCIgcnk9IjgiLz48L2c+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAtOCkgc2NhbGUoLjcyKSI+PGcgaWQ9ImQ0Y2giPjxwYXRoIGNsYXNzPSJmIiBkPSJNMjIgLTQwIEw0NiAtOTggTDU4IC0yOCBaIi8+PHBhdGggY2xhc3M9InQiIGQ9Ik0zMiAtNDYgTDQ1IC04NCBMNTAgLTQwIi8+PHBhdGggY2xhc3M9ImYiIGQ9Ik01NiAtMTQgTDg0IC04IEw1OCA0IEw4NiAxOCBMNTQgMjIgTDc4IDM4IEw0NCA0MCBaIi8+PHBhdGggY2xhc3M9ImZvIiBkPSJNMCAtNTIgQzMwIC01MiA1NCAtMzYgNTggLTYgQzYwIDIwIDQ2IDQwIDMwIDU0IEwxOCA3NiBMMCA4MCBaIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik0wIC01MiBDMzAgLTUyIDU0IC0zNiA1OCAtNiBDNjAgMjAgNDYgNDAgMzAgNTQgTDE4IDc2IEwwIDgwIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik02IC0yNCBMMzggLTM4Ii8+PHBhdGggY2xhc3M9ImV5ZSIgZD0iTTEwIC0xNiBMMzYgLTI2IEwzMCAtMTAgWiIvPjxwYXRoIGNsYXNzPSJ0IiBkPSJNMTIgMzAgQzE2IDQwIDE0IDUwIDggNTgiLz48cGF0aCBjbGFzcz0idG9vdGgiIGQ9Ik0xMCA2NCBMMTQgODYgTDE5IDY0IFoiLz48cGF0aCBjbGFzcz0idCIgZD0iTTIwIDYyIEwyMyA3MCBMMjYgNjAiLz48L2c+PHVzZSB4bGluazpocmVmPSIjZDRjaCIgdHJhbnNmb3JtPSJzY2FsZSgtMSAxKSIvPjxlbGxpcHNlIGNsYXNzPSJmIiBjeD0iMCIgY3k9IjQ2IiByeD0iOSIgcnk9IjYiLz48ZWxsaXBzZSBjbGFzcz0iZXllIiBjeD0iMCIgY3k9Ii0zNCIgcng9IjQiIHJ5PSI4Ii8+PC9nPjwvc3ZnPg=="}, {"name": "Fallen idol", "c": "#ffd23d", "mouth": 30, "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSItMTEwIC0xMTAgMjIwIDIyMCIgd2lkdGg9IjQ0MCIgaGVpZ2h0PSI0NDAiPjxzdHlsZT4uZiwuZm97ZmlsbDojMmEyMzE1fS5me3N0cm9rZTojZmZkMjNkO3N0cm9rZS13aWR0aDoyLjQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kfS5mb3tzdHJva2U6IzJhMjMxNTtzdHJva2Utd2lkdGg6MS41fS5ze2ZpbGw6bm9uZTtzdHJva2U6I2ZmZDIzZDtzdHJva2Utd2lkdGg6Mi40O3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbGluZWNhcDpyb3VuZH0udHtmaWxsOm5vbmU7c3Ryb2tlOiNmZmQyM2Q7c3Ryb2tlLXdpZHRoOjEuNDtvcGFjaXR5Oi43NTtzdHJva2UtbGluZWNhcDpyb3VuZH0uZXlle2ZpbGw6I2E2NmJmZn0udG9vdGh7ZmlsbDojZmZmO3N0cm9rZTojZmZkMjNkO3N0cm9rZS13aWR0aDoxfS5zb2Nre2ZpbGw6IzAwMDtzdHJva2U6I2ZmZDIzZDtzdHJva2Utd2lkdGg6Mn0uY3JhY2t7ZmlsbDpub25lO3N0cm9rZTojYTY2YmZmO3N0cm9rZS13aWR0aDoxLjQ7b3BhY2l0eTouOH0uaGFsb3tmaWxsOiNhNjZiZmY7ZmlsbC1vcGFjaXR5Oi4xODtzdHJva2U6I2E2NmJmZjtzdHJva2Utd2lkdGg6MS42O3N0cm9rZS1saW5lam9pbjpyb3VuZH0ucmluZ3tmaWxsOm5vbmU7c3Ryb2tlOiNhNjZiZmY7c3Ryb2tlLXdpZHRoOjE7b3BhY2l0eTouNn0uYXJte2ZpbGw6bm9uZTtzdHJva2U6I2ZmZDIzZDtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpyb3VuZH08L3N0eWxlPjxwYXRoIGNsYXNzPSJoYWxvIiBkPSJNODIuMCAwLjAgTDYzLjIgMTAuMCBMNzguMCAyNS4zIEw1Ny4wIDI5LjEgTDY2LjMgNDguMiBMNDUuMyA0NS4zIEw0OC4yIDY2LjMgTDI5LjEgNTcuMCBMMjUuMyA3OC4wIEwxMC4wIDYzLjIgTDAuMCA4Mi4wIEwtMTAuMCA2My4yIEwtMjUuMyA3OC4wIEwtMjkuMSA1Ny4wIEwtNDguMiA2Ni4zIEwtNDUuMyA0NS4zIEwtNjYuMyA0OC4yIEwtNTcuMCAyOS4xIEwtNzguMCAyNS4zIEwtNjMuMiAxMC4wIEwtODIuMCAwLjAgTC02My4yIC0xMC4wIEwtNzguMCAtMjUuMyBMLTU3LjAgLTI5LjEgTC02Ni4zIC00OC4yIEwtNDUuMyAtNDUuMyBMLTQ4LjIgLTY2LjMgTC0yOS4xIC01Ny4wIEwtMjUuMyAtNzguMCBMLTEwLjAgLTYzLjIgTC0wLjAgLTgyLjAgTDEwLjAgLTYzLjIgTDI1LjMgLTc4LjAgTDI5LjEgLTU3LjAgTDQ4LjIgLTY2LjMgTDQ1LjMgLTQ1LjMgTDY2LjMgLTQ4LjIgTDU3LjAgLTI5LjEgTDc4LjAgLTI1LjMgTDYzLjIgLTEwLjAgWiIvPjxjaXJjbGUgY2xhc3M9InJpbmciIHI9IjYyIi8+PGcgaWQ9ImQ1aCI+PHBhdGggY2xhc3M9ImYiIGQ9Ik00MiAtMTQgQzU0IC02IDU0IDMwIDQ0IDQ2IEM0MCAzNiA0MCAyMCA0MiA4IFoiLz48cGF0aCBjbGFzcz0iZm8iIGQ9Ik0wIC01MCBDMjggLTUwIDQ0IC0zNCA0NCAtOCBDNDQgMjAgMzAgNDQgMCA1MCBaIi8+PHBhdGggY2xhc3M9InMiIGQ9Ik0wIC01MCBDMjggLTUwIDQ0IC0zNCA0NCAtOCBDNDQgMjAgMzAgNDQgMCA1MCIvPjxjaXJjbGUgY2xhc3M9InQiIGN4PSIxMiIgY3k9Ii00NiIgcj0iNSIvPjxjaXJjbGUgY2xhc3M9InQiIGN4PSIyNCIgY3k9Ii00MiIgcj0iNSIvPjxjaXJjbGUgY2xhc3M9InQiIGN4PSIzNCIgY3k9Ii0zNCIgcj0iNSIvPjxwYXRoIGNsYXNzPSJzIiBkPSJNOCAtMjAgQzE4IC0yOCAzMCAtMjYgMzggLTE4Ii8+PHBhdGggY2xhc3M9ImV5ZSIgZD0iTTEwIC0xMCBDMTggLTE2IDI4IC0xNiAzNCAtOCBDMjYgLTEwIDE4IC04IDEwIC02IFoiLz48cGF0aCBjbGFzcz0idCIgZD0iTTQgLTQgQzYgOCAxMCAxNCA2IDE4Ii8+PHBhdGggY2xhc3M9InMiIGQ9Ik0wIDI4IEMxMCAzMCAyMCAyOCAyNiAyMiIvPjxwYXRoIGNsYXNzPSJ0b290aCIgZD0iTTEyIDI5IEwxNiA0MCBMMjAgMjggWiIvPjwvZz48dXNlIHhsaW5rOmhyZWY9IiNkNWgiIHRyYW5zZm9ybT0ic2NhbGUoLTEgMSkiLz48Y2lyY2xlIGNsYXNzPSJmIiBjeD0iMCIgY3k9Ii01OCIgcj0iMTYiLz48ZWxsaXBzZSBjbGFzcz0iZXllIiBjeD0iMCIgY3k9Ii0yOCIgcng9IjMiIHJ5PSI3Ii8+PHBhdGggY2xhc3M9ImNyYWNrIiBkPSJNLTIyIC00MiBMLTEyIC0yOCBMLTE4IC0xNiBMLTYgMCIvPjwvc3ZnPg=="}, {"name": "Wrath idol", "c": "#ff3d5a", "mouth": 30, "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSItMTEwIC0xMTAgMjIwIDIyMCIgd2lkdGg9IjQ0MCIgaGVpZ2h0PSI0NDAiPjxzdHlsZT4uZiwuZm97ZmlsbDojMmEwZTFhfS5me3N0cm9rZTojZmYzZDVhO3N0cm9rZS13aWR0aDoyLjQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kfS5mb3tzdHJva2U6IzJhMGUxYTtzdHJva2Utd2lkdGg6MS41fS5ze2ZpbGw6bm9uZTtzdHJva2U6I2ZmM2Q1YTtzdHJva2Utd2lkdGg6Mi40O3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbGluZWNhcDpyb3VuZH0udHtmaWxsOm5vbmU7c3Ryb2tlOiNmZjNkNWE7c3Ryb2tlLXdpZHRoOjEuNDtvcGFjaXR5Oi43NTtzdHJva2UtbGluZWNhcDpyb3VuZH0uZXlle2ZpbGw6I2ZmZDIzZH0udG9vdGh7ZmlsbDojZmZmO3N0cm9rZTojZmYzZDVhO3N0cm9rZS13aWR0aDoxfS5zb2Nre2ZpbGw6IzAwMDtzdHJva2U6I2ZmM2Q1YTtzdHJva2Utd2lkdGg6Mn0uY3JhY2t7ZmlsbDpub25lO3N0cm9rZTojZmZkMjNkO3N0cm9rZS13aWR0aDoxLjQ7b3BhY2l0eTouOH0uaGFsb3tmaWxsOiNmZmQyM2Q7ZmlsbC1vcGFjaXR5Oi4xODtzdHJva2U6I2ZmZDIzZDtzdHJva2Utd2lkdGg6MS42O3N0cm9rZS1saW5lam9pbjpyb3VuZH0ucmluZ3tmaWxsOm5vbmU7c3Ryb2tlOiNmZmQyM2Q7c3Ryb2tlLXdpZHRoOjE7b3BhY2l0eTouNn0uYXJte2ZpbGw6bm9uZTtzdHJva2U6I2ZmM2Q1YTtzdHJva2Utd2lkdGg6NTtzdHJva2UtbGluZWNhcDpyb3VuZH08L3N0eWxlPjxwYXRoIGNsYXNzPSJoYWxvIiBkPSJNOTUuNSA5LjYgTDcwLjEgMTYuNSBMODkuOCAzNC4wIEw2My40IDM0LjEgTDc3LjkgNTYuMSBMNTIuNSA0OS4zIEw2MC44IDc0LjMgTDM3LjkgNjEuMiBMMzkuNSA4Ny41IEwyMC44IDY4LjkgTDE1LjUgOTQuNyBMMi4yIDcyLjAgTC05LjYgOTUuNSBMLTE2LjUgNzAuMSBMLTM0LjAgODkuOCBMLTM0LjEgNjMuNCBMLTU2LjEgNzcuOSBMLTQ5LjMgNTIuNSBMLTc0LjMgNjAuOCBMLTYxLjIgMzcuOSBMLTg3LjUgMzkuNSBMLTY4LjkgMjAuOCBMLTk0LjcgMTUuNSBMLTcyLjAgMi4yIEwtOTUuNSAtOS42IEwtNzAuMSAtMTYuNSBMLTg5LjggLTM0LjAgTC02My40IC0zNC4xIEwtNzcuOSAtNTYuMSBMLTUyLjUgLTQ5LjMgTC02MC44IC03NC4zIEwtMzcuOSAtNjEuMiBMLTM5LjUgLTg3LjUgTC0yMC44IC02OC45IEwtMTUuNSAtOTQuNyBMLTIuMiAtNzIuMCBMOS42IC05NS41IEwxNi41IC03MC4xIEwzNC4wIC04OS44IEwzNC4xIC02My40IEw1Ni4xIC03Ny45IEw0OS4zIC01Mi41IEw3NC4zIC02MC44IEw2MS4yIC0zNy45IEw4Ny41IC0zOS41IEw2OC45IC0yMC44IEw5NC43IC0xNS41IEw3Mi4wIC0yLjIgWiIvPjxnIGlkPSJkNmFybSI+PHBhdGggY2xhc3M9ImFybSIgZD0iTTI2IDQwIEM1MCAzNiA3MCAxNCA5MiA2MCIvPjxjaXJjbGUgY2xhc3M9ImYiIGN4PSI5MiIgY3k9IjYwIiByPSI3Ii8+PGNpcmNsZSBjbGFzcz0iZXllIiBjeD0iOTIiIGN5PSI2MCIgcj0iMi41Ii8+PHBhdGggY2xhc3M9ImFybSIgZD0iTTI2IDQwIEM1NiA2IDc0IC0yMCA5NiAxMCIvPjxjaXJjbGUgY2xhc3M9ImYiIGN4PSI5NiIgY3k9IjEwIiByPSI3Ii8+PGNpcmNsZSBjbGFzcz0iZXllIiBjeD0iOTYiIGN5PSIxMCIgcj0iMi41Ii8+PHBhdGggY2xhc3M9ImFybSIgZD0iTTI2IDQwIEM2MiAtMjQgNzggLTU0IDgyIC00NiIvPjxjaXJjbGUgY2xhc3M9ImYiIGN4PSI4MiIgY3k9Ii00NiIgcj0iNyIvPjxjaXJjbGUgY2xhc3M9ImV5ZSIgY3g9IjgyIiBjeT0iLTQ2IiByPSIyLjUiLz48L2c+PHVzZSB4bGluazpocmVmPSIjZDZhcm0iIHRyYW5zZm9ybT0ic2NhbGUoLTEgMSkiLz48ZyBpZD0iZDZoIj48cGF0aCBjbGFzcz0iZiIgZD0iTTQyIC0xNCBDNTQgLTYgNTQgMzAgNDQgNDYgQzQwIDM2IDQwIDIwIDQyIDggWiIvPjxwYXRoIGNsYXNzPSJmbyIgZD0iTTAgLTUwIEMyOCAtNTAgNDQgLTM0IDQ0IC04IEM0NCAyMCAzMCA0NCAwIDUwIFoiLz48cGF0aCBjbGFzcz0icyIgZD0iTTAgLTUwIEMyOCAtNTAgNDQgLTM0IDQ0IC04IEM0NCAyMCAzMCA0NCAwIDUwIi8+PGNpcmNsZSBjbGFzcz0idCIgY3g9IjEyIiBjeT0iLTQ2IiByPSI1Ii8+PGNpcmNsZSBjbGFzcz0idCIgY3g9IjI0IiBjeT0iLTQyIiByPSI1Ii8+PGNpcmNsZSBjbGFzcz0idCIgY3g9IjM0IiBjeT0iLTM0IiByPSI1Ii8+PHBhdGggY2xhc3M9InMiIGQ9Ik02IC0xNiBMMjIgLTI2IEwzOCAtMjIiLz48cGF0aCBjbGFzcz0iZXllIiBkPSJNMTAgLTEyIEwzNCAtMTYgTDMwIC00IEwxNCAtNCBaIi8+PHBhdGggY2xhc3M9InQiIGQ9Ik00IC00IEM2IDggMTAgMTQgNiAxOCIvPjxwYXRoIGNsYXNzPSJzIiBkPSJNMCAyOCBDMTAgMzAgMjAgMjggMjYgMjIiLz48cGF0aCBjbGFzcz0idG9vdGgiIGQ9Ik0xMiAyOSBMMTYgNDAgTDIwIDI4IFoiLz48L2c+PHVzZSB4bGluazpocmVmPSIjZDZoIiB0cmFuc2Zvcm09InNjYWxlKC0xIDEpIi8+PGNpcmNsZSBjbGFzcz0iZiIgY3g9IjAiIGN5PSItNTgiIHI9IjE2Ii8+PGVsbGlwc2UgY2xhc3M9ImV5ZSIgY3g9IjAiIGN5PSItMjgiIHJ4PSIzIiByeT0iNyIvPjxwYXRoIGNsYXNzPSJjcmFjayIgZD0iTS0yMiAtNDIgTC0xMiAtMjggTC0xOCAtMTYgTC02IDAiLz48L3N2Zz4="}];
+const ES=175;
+for(const e of ENEMIES){const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=ES*2+80;const x=c.getContext('2d');x.filter='drop-shadow(0 0 6px '+e.c+') drop-shadow(0 0 16px '+e.c+'88)';x.drawImage(im,40,40,ES*2,ES*2);e.spr=c};im.src=e.src}
+// level backgrounds: index = level-1; null = no image yet
+const BGS=['bg/level1.jpg'];
+const BGI=BGS.map(src=>{if(!src)return null;const im=new Image();im.src=src;return im});
+let LEVEL=null,lvl=1,bombFx=0,st,bul,parts,P,E,t,tasks,seg,flash,shake,paused,mouse,keys={},focusM=false,useKeys=false;
+function reset(){lvl=1;bul=[];parts=[];P={x:W/2,y:H*.82,inv:0,lives:3,pow:1,lock:false,bombs:1};E={x:W/2,y:150,a:0};t=0;seg=-1;tasks=[];flash=0;shake=0;paused=false;mouse={x:W/2,y:H*.82};LEVEL=null}
+reset();st='title';
+function nextLevel(){lvl++;bul=[];t=0;seg=-1;tasks=[];P.bombs=Math.min(MAX_BOMBS,P.bombs+1);P.pow=1;P.lock=false;P.inv=1;st='play';LEVEL=null}
+const enemy=()=>ENEMIES[(lvl-1)%ENEMIES.length];
+// ---------- firing helpers ----------
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const mul=()=>lvl===1?1+0.25*(t/LEN):1;
+function fire(x,y,a,s,r,c,curve=0,acc=0){if(bul.length>2200)return;s*=mul();bul.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r,c,cu:curve,acc})}
+function aim(){return Math.atan2(P.y-E.y,P.x-E.x)}
+const pat={
+  ring:(n,s,c,r=6)=>{const o=rnd(0,7);for(let i=0;i<n;i++)fire(E.x,E.y,o+i*2*Math.PI/n,s,r,c)},
+  fan:(n,sp,s,c)=>{const a=aim();for(let i=0;i<n;i++)fire(E.x,E.y,a+(n>1?(i/(n-1)-.5)*sp:0),s,5,c)},
+  stream:(s,c)=>fire(E.x,E.y,aim()+rnd(-.05,.05),s,4,c),
+  spiral:(o,arms,s,c,cu=0)=>{for(let i=0;i<arms;i++)fire(E.x,E.y,o.a+i*2*Math.PI/arms,s,5,c,cu)},
+  flower:(n,k,s,c)=>{const o=rnd(0,7);for(let i=0;i<n;i++){const a=o+i*2*Math.PI/n;fire(E.x,E.y,a,s*(1+.45*Math.sin(k*a)),5,c)}},
+  poly:(sides,per,s,c,rot,star=false)=>{const v=[];for(let i=0;i<sides;i++){const a=rot+i*2*Math.PI/sides;const m=star&&i%2?.5:1;v.push([Math.cos(a)*m,Math.sin(a)*m])}
+    for(let i=0;i<sides;i++){const A=v[i],B=v[(i+1)%sides];for(let j=0;j<per;j++){const f=j/per,x=A[0]+(B[0]-A[0])*f,y=A[1]+(B[1]-A[1])*f;fire(E.x,E.y,Math.atan2(y,x),s*Math.hypot(x,y),5,c)}}},
+  wall:(s,c,gap=90)=>{const gx=Math.max(gap,Math.min(W-gap,P.x+rnd(-140,140)));for(let x=8;x<W;x+=24){if(Math.abs(x-gx)<gap/2)continue;s*=1;bul.push({x,y:-10,vx:0,vy:s*mul(),r:6,c,cu:0,acc:0})}},
+  rain:(n,s,c)=>{for(let i=0;i<n;i++)bul.push({x:rnd(0,W),y:-10,vx:rnd(-20,20),vy:s*mul()*rnd(.8,1.2),r:4,c,cu:0,acc:0})}
+};
+// ---------- level 1 script: 12 waves spread evenly over the level ----------
+const sp=()=>({a:0});
+const SEGS=[
+  ()=>[[1.6,()=>pat.ring(12,90,'cyan')]],
+  ()=>{const o=sp();return[[.11,()=>{o.a+=.33;pat.spiral(o,1,110,'pink')}]]},
+  ()=>[[1.3,()=>pat.fan(3,.5,150,'yel')],[2.2,()=>pat.ring(16,95,'cyan')]],
+  ()=>{let r=0;return[[1.9,()=>{r+=.3;pat.poly(4,7,100,'vio',r)}]]},
+  ()=>[[1.4,()=>pat.flower(36,5,100,'pink')],[2.5,()=>pat.fan(1,0,170,'yel')]],
+  ()=>{const o=sp();return[[1.8,()=>pat.wall(120,'org')],[.12,()=>{o.a-=.27;pat.spiral(o,2,100,'cyan')}]]},
+  ()=>{const o=sp(),q=sp();return[[.1,()=>{o.a+=.21;q.a-=.21;pat.spiral(o,3,105,'pink');pat.spiral(q,3,85,'cyan')}]]},
+  // wave 8 "star burst + sniper stream": star at every level; stream none on L1-3, spaced out on L4-5, full on L6+
+  ()=>{let r=0;const w=[[1.6,()=>{r+=.5;pat.poly(10,5,115,'yel',r,true)}]];if(lvl>=4)w.push([lvl>=6?.09:.26,()=>pat.stream(220,'pink')]);return w},
+  ()=>[[1.5,()=>pat.flower(36,6,100,'vio')],[2.4,()=>pat.wall(120,'org',110)]],
+  ()=>{const o=sp();return[[.13,()=>{o.a+=.29;pat.spiral(o,3,105,'pink',.25)}],[2.2,()=>pat.ring(18,80,'yel',7)]]},
+  ()=>{let r=0;return[[1.8,()=>{r+=.35;pat.poly(6,5,100,'cyan',r)}],[1.3,()=>pat.fan(3,.5,170,'pink')]]},
+  ()=>{let r=0;const o=sp();return[[.12,()=>{o.a+=.23;pat.spiral(o,3,105,'pink',.2)}],[2.0,()=>{r+=.4;pat.poly(5,5,100,'yel',r,false)}],[2.8,()=>pat.flower(30,4,90,'cyan')]]}
+];
+const SEGT=LEN/SEGS.length;
+// ---------- levels 2-25: generated from a per-level seed so each level is the same every run ----------
+const PALS=[['red','yel','white'],['blue','mag','cyan'],['lime','pink','white'],['org','cyan','vio'],['mag','yel','teal'],['white','red','blue'],['teal','org','pink'],['vio','lime','yel']];
+const pal=()=>lvl===1?null:PALS[(lvl*3)%PALS.length];
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let x=Math.imul(seed^seed>>>15,1|seed);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296}}
+// each factory: (I = intensity 0..1, c = colour, R = rng) -> [period, fire fn]
+const FACT={
+  ring:(I,c,R)=>{const n=10+Math.round(16*I);return[[2.2-1.1*I,()=>pat.ring(n,85+45*I,c)]]},
+  curlRing:(I,c,R)=>{const n=8+Math.round(10*I),d=R()<.5?1:-1;return[[2.4-1.1*I,()=>{const o=rnd(0,7);for(let i=0;i<n;i++)fire(E.x,E.y,o+i*2*Math.PI/n,80+40*I,5,c,d*(.35+.3*I))}]]},
+  spiral:(I,c,R)=>{const o={a:0},arms=1+Math.floor(3*I+R()),d=R()<.5?1:-1,cu=R()<.4?d*.3*I:0;return[[.15-.06*I,()=>{o.a+=d*(.22+.15*R());pat.spiral(o,arms,95+35*I,c,cu)}]]},
+  fan:(I,c,R)=>{const n=3+2*Math.floor(2.5*I);return[[1.7-.8*I,()=>pat.fan(n,.5+.5*I,140+70*I,c)]]},
+  flower:(I,c,R)=>{const n=28+Math.round(22*I),k=3+Math.floor(R()*5);return[[2.1-1*I,()=>pat.flower(n,k,90+35*I,c)]]},
+  poly:(I,c,R)=>{let r=0;const sd=[3,4,5,6][Math.floor(R()*4)],per=4+Math.round(3*I),dr=(R()<.5?1:-1)*.35;return[[2.2-1*I,()=>{r+=dr;pat.poly(sd,per,95+30*I,c,r)}]]},
+  star:(I,c,R)=>{let r=0;return[[2-.8*I,()=>{r+=.5;pat.poly(10,4+Math.round(2*I),100+30*I,c,r,true)}]]},
+  wall:(I,c,R)=>[[2.6-1.2*I,()=>pat.wall(110+40*I,c,125-45*I)]],
+  rain:(I,c,R)=>[[.75-.4*I,()=>pat.rain(1+Math.round(2*I),110+50*I,c)]],
+  sniper:(I,c,R)=>[[lvl>=6?.09:.26,()=>pat.stream(220,c)]]
+};
+function genLevel(L){const R=rng(L*9973+17),keys=Object.keys(FACT).filter(k=>(k!=='sniper'||L>=4)&&(k!=='wall'||L>=3)),base=.25+.6*(L-2)/23;
+  return Array.from({length:12},(_,w)=>{const I=Math.min(1,base+.2*w/11),k=Math.min(4,2+(w>=6?1:0)+(L>=8&&w>=3?1:0)+(L>=16&&w>=8?1:0)),pick=[];
+    while(pick.length<k){const x=keys[Math.floor(R()*keys.length)];if(!pick.includes(x)&&!(x==='sniper'&&pick.length===0&&R()<.5))pick.push(x)}
+    const seed=Math.floor(R()*1e9);
+    return()=>{const r=rng(seed),p=pal();return pick.flatMap((x,i)=>FACT[x](I,p[i%3],r))}})}
+const curLevel=()=>lvl===1?SEGS:(LEVEL||(LEVEL=genLevel(lvl)));
+// ---------- input ----------
+function toCv(e){const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)/b.width*W,y:(e.clientY-b.top)/b.height*H}}
+addEventListener('pointermove',e=>{mouse=toCv(e);useKeys=false});
+cv.addEventListener('pointerdown',e=>{e.preventDefault();mouse=toCv(e);useKeys=false;if(e.button===0)focusM=true;if(e.button===2)bomb();if(st!=='play'){focusM=false}});
+addEventListener('pointerup',e=>{if(e.button===0)focusM=false;if(st==='win'){nextLevel()}else if(st==='title'||st==='over'||st==='done'){reset();st='play'}else if(paused){paused=false}});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();
+  const k=e.key.toLowerCase();if((k==='p'||k==='escape')&&st==='play')paused=!paused;if(k==='t'&&st==='play'&&!paused){if(lvl>=25){st='done';bul=[]}else nextLevel();return}// secret cheat, not shown to players
+  if(k==='n'&&st==='play'&&!paused){t=Math.min(LEN-1,(Math.floor(t/SEGT)+1)*SEGT);bul.length=0}
+  if((k==='enter'||k===' ')&&st==='win'){nextLevel()}else if((k==='enter'||k===' ')&&st!=='play'){reset();st='play'}else if(k==='x'||k===' ')bomb()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+addEventListener('blur',()=>{if(st==='play')paused=true;keys={};focusM=false});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&st==='play')paused=true});
+const wantF=()=>focusM||keys.shift;
+const focusing=()=>st==='play'&&wantF()&&!P.lock&&P.pow>0;
+function bomb(){if(st!=='play'||paused||P.bombs<=0)return;P.bombs--;bombFx=1;shake=10;for(const b of bul)burst(b.x,b.y,COL[b.c],2,160);bul.length=0}
+// ---------- update ----------
+function burst(x,y,c,n,s){for(let i=0;i<n;i++){const a=rnd(0,7),v=rnd(.2,1)*s;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:rnd(.3,.8),c})}}
+function update(dt){
+  const f=focusing(),gs=f?SLOW:1,gdt=dt*gs;
+  // power bar: 3s of slow motion, 20s to refill, locked when empty until full
+  if(f){P.pow=Math.max(0,P.pow-dt/POW_USE);if(P.pow<=0)P.lock=true}
+  else{P.pow=Math.min(1,P.pow+dt/POW_FILL);if(P.lock&&P.pow>=1)P.lock=false}
+  // player (real time, so focus is an advantage)
+  let kx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),ky=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+  const mx=f?FSPD:SPD;
+  if(kx||ky){useKeys=true;const l=Math.hypot(kx,ky);P.x+=kx/l*mx*dt;P.y+=ky/l*mx*dt;mouse={x:P.x,y:P.y}}
+  else if(!useKeys){const dx=mouse.x-P.x,dy=mouse.y-P.y,d=Math.hypot(dx,dy);if(d>.5){const s=Math.min(d,mx*dt);P.x+=dx/d*s;P.y+=dy/d*s}}
+  P.x=Math.max(8,Math.min(W-8,P.x));P.y=Math.max(8,Math.min(H-8,P.y));
+  if(P.inv>0)P.inv-=dt;
+  // clock and script
+  t+=gdt;
+  const si=Math.min(SEGS.length-1,Math.floor(t/SEGT));
+  if(si!==seg){seg=si;tasks=curLevel()[si]().map(([p,fn])=>({p,fn,acc:p*.6}))}
+  for(const k of tasks){k.acc+=gdt;while(k.acc>=k.p){k.acc-=k.p;k.fn()}}
+  E.a+=gdt;E.x=W/2+Math.sin(t*.37)*120;E.y=180+Math.sin(t*.53)*30;
+  // bullets
+  let hit=false;const hr=HIT_R;
+  for(let i=bul.length-1;i>=0;i--){const b=bul[i];
+    if(b.cu){const c=Math.cos(b.cu*gdt),s=Math.sin(b.cu*gdt),vx=b.vx*c-b.vy*s;b.vy=b.vx*s+b.vy*c;b.vx=vx}
+    b.x+=b.vx*gdt;b.y+=b.vy*gdt;
+    if(b.x<-30||b.x>W+30||b.y<-40||b.y>H+30){bul[i]=bul[bul.length-1];bul.pop();continue}
+    if(P.inv<=0){const dx=b.x-P.x,dy=b.y-P.y,rr=b.r*.62+hr;if(dx*dx+dy*dy<rr*rr)hit=true}}
+  if(hit){P.lives--;P.inv=2.4;flash=1;shake=14;burst(P.x,P.y,'#fff',60,380);
+    bul=bul.filter(b=>{const d=Math.hypot(b.x-P.x,b.y-P.y);if(d<150){burst(b.x,b.y,COL[b.c],2,90);return false}return true});
+    if(P.lives<=0){st='over';burst(P.x,P.y,COL.pink,120,500)}}
+  if(t>=LEN&&st==='play'){st=lvl>=25?'done':'win';for(const b of bul)burst(b.x,b.y,COL[b.c],1,120);bul=[]}
+}
+function updParts(dt){for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.l-=dt;if(p.l<=0){parts[i]=parts[parts.length-1];parts.pop()}}
+  flash=Math.max(0,flash-dt*2.5);bombFx=Math.max(0,bombFx-dt*1.8);shake=Math.max(0,shake-dt*40)}
+// ---------- draw ----------
+function bg(){const im=BGI[(lvl-1)];if(!im||!im.complete||!im.naturalWidth)return false;const k=Math.max(W/im.naturalWidth,H/im.naturalHeight),w=im.naturalWidth*k,h=im.naturalHeight*k;
+  g.globalAlpha=.42;g.drawImage(im,(W-w)/2,(H-h)/2+(st==='play'?Math.sin(t*.2)*4:0),w,h);g.globalAlpha=1;
+  const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'rgba(5,4,12,.55)');gr.addColorStop(.35,'rgba(5,4,12,.15)');gr.addColorStop(1,'rgba(5,4,12,.6)');g.fillStyle=gr;g.fillRect(0,0,W,H);return true}
+function countdown(){const rem=LEN-t;if(st!=='play'||rem>5||rem<=0)return;const n=Math.ceil(rem),f=n-rem;// f: 0 at start of each second -> 1
+  g.save();g.textAlign='right';g.textBaseline='alphabetic';const sz=165*(1.15-.15*Math.min(1,f*3));g.font='800 '+sz+'px Orbitron,sans-serif';
+  g.globalAlpha=.22*(1-f*.6);g.fillStyle='#ffd23d';g.fillText(n,W-18,H-62);g.globalAlpha=.35*(1-f*.6);g.strokeStyle='#ffd23d';g.lineWidth=2;g.strokeText(n,W-18,H-62);g.restore()}
+function grid(){const f=focusing()&&st==='play';g.strokeStyle=f?'#2a1f5c':'#16123a';g.lineWidth=1;const o=(performance.now()/40)%40;g.beginPath();
+  for(let x=0;x<=W;x+=40){g.moveTo(x,0);g.lineTo(x,H)}for(let y=-40+o;y<=H;y+=40){g.moveTo(0,y);g.lineTo(W,y)}g.stroke()}
+function core(){const e=enemy();if(e.spr){const k=ES/220*2,sz=e.spr.width/2;g.save();g.globalAlpha=.92+.08*Math.sin(performance.now()/300);g.drawImage(e.spr,E.x-sz/2,E.y-sz/2-e.mouth*ES/220,sz,sz);g.restore();
+  g.save();g.globalCompositeOperation='lighter';g.fillStyle=e.c;g.globalAlpha=.35+.25*Math.sin(performance.now()/120);g.beginPath();g.arc(E.x,E.y,7,0,7);g.fill();g.restore();return}g.save();g.translate(E.x,E.y);g.globalCompositeOperation='lighter';
+  for(let i=0;i<3;i++){g.rotate(E.a*(i%2?-1:1)*.8);g.strokeStyle=['#a66bff','#ff3d8b','#3df0ff'][i];g.lineWidth=2;g.shadowColor=g.strokeStyle;g.shadowBlur=12;const r=34-i*9,n=[6,4,3][i];
+    g.beginPath();for(let k=0;k<=n;k++){const a=k*2*Math.PI/n;k?g.lineTo(Math.cos(a)*r,Math.sin(a)*r):g.moveTo(Math.cos(a)*r,Math.sin(a)*r)}g.stroke()}
+  g.restore()}
+function ship(){if(P.inv>0&&Math.floor(P.inv*14)%2)return;const f=focusing();g.save();g.translate(P.x,P.y);
+  g.fillStyle='#3df0ff';g.shadowColor='#3df0ff';g.shadowBlur=14;g.beginPath();g.moveTo(0,-14);g.lineTo(10,10);g.lineTo(0,5);g.lineTo(-10,10);g.closePath();g.globalAlpha=.85;g.fill();g.globalAlpha=1;
+  if(f){g.rotate(performance.now()/500);g.strokeStyle='#ffd23d';g.lineWidth=1.5;g.shadowColor='#ffd23d';g.beginPath();g.arc(0,0,11,0,Math.PI*1.5);g.stroke();g.rotate(0)}
+  g.shadowBlur=0;g.fillStyle='#fff';g.strokeStyle='#ff3d8b';g.lineWidth=1.5;g.beginPath();g.arc(0,0,HIT_R+(f?1:0),0,7);g.fill();g.stroke();g.restore()}
+function hud(){g.font='800 15px Orbitron,sans-serif';g.textBaseline='top';g.fillStyle='#e8e6ff';g.textAlign='left';g.fillText('LEVEL '+lvl+' / 25',14,14);
+  const rem=Math.max(0,LEN-t),rc=Math.ceil(rem),m=Math.floor(rc/60),s=rc%60;g.textAlign='center';g.font='800 26px Orbitron,sans-serif';g.fillStyle=rem<15?'#ffd23d':'#fff';g.fillText(m+':'+String(s).padStart(2,'0'),W/2,10);
+  g.textAlign='right';for(let i=0;i<3;i++){const x=W-18-i*24,on=i<P.lives;g.save();g.translate(x,24);g.rotate(Math.PI/4);g.fillStyle=on?'#ff3d8b':'transparent';g.strokeStyle=on?'#ff3d8b':'#4a4370';g.lineWidth=1.5;g.fillRect(-6,-6,12,12);g.strokeRect(-6,-6,12,12);g.restore()}
+  // power bar
+  const bx=14,by=H-30,bw=150;g.textAlign='left';g.font='800 11px Orbitron,sans-serif';const lk=P.lock,blink=lk&&Math.floor(performance.now()/250)%2;
+  g.fillStyle=lk?'#ff3d8b':'#ffd23d';g.fillText(lk?'SLOW · RECHARGING':'SLOW',bx,by-16);g.fillStyle='#ffffff18';g.fillRect(bx,by,bw,8);
+  g.fillStyle=lk?(blink?'#ff3d8b':'#a02a5c'):'#ffd23d';g.shadowColor=g.fillStyle;g.shadowBlur=focusing()?12:0;g.fillRect(bx,by,bw*P.pow,8);g.shadowBlur=0;
+  // screen clears
+  g.textAlign='right';g.fillStyle='#3df0ff';g.fillText('CLEAR',W-14,by-16);for(let i=0;i<MAX_BOMBS;i++){const x=W-20-i*20,on=i<P.bombs;g.beginPath();g.arc(x,by+4,6,0,7);g.strokeStyle=on?'#3df0ff':'#3a3566';g.lineWidth=1.5;g.stroke();if(on){g.fillStyle='#3df0ff';g.beginPath();g.arc(x,by+4,3,0,7);g.fill()}}
+  g.fillStyle='#ffffff22';g.fillRect(0,H-4,W,4);g.fillStyle='#3df0ff';g.fillRect(0,H-4,W*Math.min(1,t/LEN),4)}
+function center(a,b,c){g.fillStyle='rgba(5,4,12,.72)';g.fillRect(0,0,W,H);g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';g.font='800 40px Orbitron,sans-serif';g.fillText(a,W/2,H/2-40);
+  g.font='600 17px Inter,sans-serif';g.fillStyle='#c9c4f0';g.fillText(b,W/2,H/2+10);g.fillStyle='#ffd23d';g.fillText(c,W/2,H/2+44)}
+function draw(){g.save();if(shake)g.translate(rnd(-shake,shake)*.5,rnd(-shake,shake)*.5);g.fillStyle='#05040c';g.fillRect(-20,-20,W+40,H+40);if(!bg())grid();countdown();
+  if(st!=='title')core();
+  g.globalCompositeOperation='lighter';for(const b of bul){if(b.r>=6){const s=b.r*1.87;g.drawImage(SPRB[b.c],b.x-s,b.y-s,s*2,s*2);continue}const s=b.r*2.6;g.drawImage(SPR[b.c],b.x-s,b.y-s,s*2,s*2)}
+  for(const p of parts){g.globalAlpha=Math.max(0,p.l*1.4);g.fillStyle=p.c;g.fillRect(p.x-1.5,p.y-1.5,3,3)}g.globalAlpha=1;g.globalCompositeOperation='source-over';
+  if(st==='play'||st==='win'||st==='done')ship();
+  if(st!=='play'&&st!=='title'||st==='play')hud();
+  if(bombFx){g.strokeStyle='rgba(61,240,255,'+bombFx+')';g.lineWidth=6;g.beginPath();g.arc(P.x,P.y,(1-bombFx)*900,0,7);g.stroke();g.fillStyle='rgba(61,240,255,'+bombFx*.18+')';g.fillRect(0,0,W,H)}
+  if(flash){g.fillStyle='rgba(255,61,139,'+flash*.35+')';g.fillRect(0,0,W,H)}
+  if(st==='play'&&!useKeys){g.strokeStyle='#ffffff55';g.lineWidth=1;g.beginPath();g.arc(mouse.x,mouse.y,6,0,7);g.stroke()}
+  g.restore();
+  if(st==='title')center('DODGE','No guns. 25 levels of 1:30 on 3 lives.','Click to start');
+  if(paused)center('PAUSED','Hold the mouse button to focus.','Click or press P to resume');
+  if(st==='over')center('RUN OVER','You lasted '+Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')+' on level '+lvl+'.','Click to try again');
+  if(st==='win')center('LEVEL '+lvl+' CLEAR','Next up: '+ENEMIES[lvl%ENEMIES.length].name+(P.bombs<MAX_BOMBS?' · +1 clear':''),'Click for level '+(lvl+1));
+  if(st==='done')center('RUN COMPLETE','All 25 levels cleared with '+P.lives+(P.lives>1?' lives':' life')+' left.','Click to start a new run')}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(st==='play'&&!paused)update(dt);if(!paused)updParts(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
