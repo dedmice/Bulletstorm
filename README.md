@@ -1,8 +1,8 @@
 # Bulletstorm
 
-A dodge-only bullet hell for the browser. No shooting: survive each level's timer while elaborate bullet patterns ramp up in speed and complexity.
+A dodge-only bullet hell for the browser, set in a dungeon. No fighting back: lead your knight across 25 dungeon floors and survive each floor's timer while elaborate patterns of fireballs and magic orbs ramp up in speed and complexity.
 
-- 25 levels, 1:30 each, 3 lives for the whole run
+- 25 floors, 1:30 each, 3 lives for the whole run
 - Mouse control; hold the mouse button for slow-mo focus (tiny hitbox)
 - Right click clears all bullets (one granted per level, up to 3 held)
 
