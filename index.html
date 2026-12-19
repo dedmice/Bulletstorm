@@ -87,7 +87,7 @@ const ENEMIES=[{"name": "Storm dragon", "c": "#3df0ff", "mouth": 66, "src": "dat
 const ES=175;
 for(const e of ENEMIES){const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=ES*2+80;const x=c.getContext('2d');x.filter='drop-shadow(0 0 6px '+e.c+') drop-shadow(0 0 16px '+e.c+'88)';x.drawImage(im,40,40,ES*2,ES*2);e.spr=c};im.src=e.src}
 // level backgrounds: index = level-1; null = no image yet
-const BGS=['bg/level1.jpg'];
+const BGS=[];// every floor uses the drawn stone floor; add 'bg/levelN.jpg' at index N-1 to give a floor its own picture
 const BGI=BGS.map(src=>{if(!src)return null;const im=new Image();im.src=src;return im});
 let LEVEL=null,lvl=1,shF=0,st,bul,parts,P,E,t,tasks,seg,flash,shake,paused,mouse,keys={},focusM=false,shieldM=false,useKeys=false;
 function reset(){lvl=1;bul=[];parts=[];P={x:W/2,y:H*.82,inv:0,lives:3,pow:1,lock:false,sh:1,face:12,ang:Math.PI/2*3,vx:0,vy:0,walk:0};E={x:W/2,y:150,a:0};t=0;seg=-1;tasks=[];flash=0;shake=0;paused=false;mouse={x:W/2,y:H*.82};LEVEL=null}
