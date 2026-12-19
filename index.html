@@ -41,7 +41,7 @@ aside small{display:block;margin-top:14px;font-size:13px}
     <dl>
       <dt>Move</dt><dd>Point the mouse. Your knight walks toward the cursor at a capped speed.</dd>
       <dt>Focus</dt><dd>Hold the left mouse button: slow motion, slower knight, hitbox shown. Uses the power bar: about 3 seconds when full.</dd>
-      <dt>Shield</dt><dd>Hold the right mouse button: your knight turns to face the monster and raises his shield, and boulders that hit its front half bounce away. Uses the shield bar: 5 seconds a floor, refilled only when the next floor starts.</dd>
+      <dt>Shield</dt><dd>Hold the right mouse button: your knight turns to face the monster and raises his shield, and boulders that hit its front half bounce away. Uses the shield bar: 2.5 seconds a floor, refilled only when the next floor starts.</dd>
       <dt>Keys</dt><dd>WASD or arrows to move, Shift to focus, hold X or Space to shield.</dd>
       <dt>Pause</dt><dd>P or Esc.</dd>
       <dt>Test skip</dt><dd>N jumps ahead to the next wave, to try later patterns.</dd>
@@ -55,7 +55,7 @@ aside small{display:block;margin-top:14px;font-size:13px}
 <script>
 {
 const cv=document.getElementById('c'),g=cv.getContext('2d');
-const W=540,H=720,LEN=90,HIT_R=2.5,SPD=330,FSPD=140,SLOW=0.45,POW_USE=3,POW_FILL=20,SH_USE=5,SH_R=24;// shield: 5s per floor, refilled only when a floor starts; arc radius
+const W=540,H=720,LEN=90,HIT_R=2.5,SPD=330,FSPD=140,SLOW=0.45,POW_USE=3,POW_FILL=20,SH_USE=2.5,SH_R=24;// shield: 2.5s per floor, refilled only when a floor starts; arc radius
 const COL={pink:'#ff3d8b',cyan:'#3df0ff',yel:'#ffd23d',vio:'#a66bff',org:'#ff8a3d',red:'#ff2a3d',blue:'#4d7dff',lime:'#a6ff3d',white:'#e8e8ff',mag:'#ff3df0',teal:'#3dffb8'};
 function fit(){const d=Math.min(devicePixelRatio||1,2);cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
 fit();
@@ -107,8 +107,8 @@ const pat={
   flower:(n,k,s,c)=>{const o=rnd(0,7);for(let i=0;i<n;i++){const a=o+i*2*Math.PI/n;fire(E.x,E.y,a,s*(1+.45*Math.sin(k*a)),5,c)}},
   poly:(sides,per,s,c,rot,star=false)=>{const v=[];for(let i=0;i<sides;i++){const a=rot+i*2*Math.PI/sides;const m=star&&i%2?.5:1;v.push([Math.cos(a)*m,Math.sin(a)*m])}
     for(let i=0;i<sides;i++){const A=v[i],B=v[(i+1)%sides];for(let j=0;j<per;j++){const f=j/per,x=A[0]+(B[0]-A[0])*f,y=A[1]+(B[1]-A[1])*f;fire(E.x,E.y,Math.atan2(y,x),s*Math.hypot(x,y),5,c)}}},
-  wall:(s,c,gap=90)=>{const gx=Math.max(gap,Math.min(W-gap,P.x+rnd(-140,140)));for(let x=8;x<W;x+=24){if(Math.abs(x-gx)<gap/2)continue;s*=1;bul.push({x,y:-10,vx:0,vy:s*mul(),r:6,c,cu:0,acc:0})}},
-  rain:(n,s,c)=>{for(let i=0;i<n;i++)bul.push({x:rnd(0,W),y:-10,vx:rnd(-20,20),vy:s*mul()*rnd(.8,1.2),r:4,c,cu:0,acc:0})}
+  wall:(s,c,gap=90)=>{const gx=Math.max(gap,Math.min(W-gap,P.x+rnd(-140,140)));for(let x=8;x<W;x+=24){if(Math.abs(x-gx)<gap/2)continue;s*=1;bul.push({x,y:-10,vx:0,vy:s*mul(),r:6,c,cu:0,acc:0,v:bul.length%ROCKS,ph:bul.length&3})}},
+  rain:(n,s,c)=>{for(let i=0;i<n;i++)bul.push({x:rnd(0,W),y:-10,vx:rnd(-20,20),vy:s*mul()*rnd(.8,1.2),r:4,c,cu:0,acc:0,v:bul.length%ROCKS,ph:bul.length&3})}
 };
 // ---------- level 1 script: 12 waves spread evenly over the level ----------
 const sp=()=>({a:0});
@@ -320,7 +320,7 @@ function center(a,b,c){g.fillStyle='rgba(8,6,6,.74)';g.fillRect(0,0,W,H);g.textA
   g.font='600 17px Inter,sans-serif';g.fillStyle='#d6cbbb';g.fillText(b,W/2,H/2+10);g.fillStyle='#e8b04a';g.fillText(c,W/2,H/2+44)}
 function draw(){g.save();if(shake)g.translate(rnd(-shake,shake)*.5,rnd(-shake,shake)*.5);g.fillStyle='#060509';g.fillRect(-20,-20,W+40,H+40);if(!bg())floor();torchlight();countdown();
   if(st!=='title')core();
-  {const fq=Math.floor(performance.now()/90);for(const b of bul){const s=b.r*2;g.drawImage(SPR[b.c][b.v][(fq+b.ph)&3],b.x-s,b.y-s,s*2,s*2)}}g.globalCompositeOperation='lighter';
+  {const fq=Math.floor(performance.now()/90);for(const b of bul){const s=b.r*2;g.drawImage(SPR[b.c][b.v|0][(fq+(b.ph|0))&3],b.x-s,b.y-s,s*2,s*2)}}g.globalCompositeOperation='lighter';
   for(const p of parts){g.globalAlpha=Math.max(0,p.l*1.4);g.fillStyle=p.c;g.fillRect(p.x-1.5,p.y-1.5,3,3)}g.globalAlpha=1;g.globalCompositeOperation='source-over';
   if(st==='play'||st==='win'||st==='done')hero();
   if(st!=='play'&&st!=='title'||st==='play')hud();
