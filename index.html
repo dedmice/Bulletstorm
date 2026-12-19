@@ -75,7 +75,7 @@ for(const e of ENEMIES){const im=new Image();im.onload=()=>{const c=document.cre
 const BGS=['bg/level1.jpg'];
 const BGI=BGS.map(src=>{if(!src)return null;const im=new Image();im.src=src;return im});
 let LEVEL=null,lvl=1,bombFx=0,st,bul,parts,P,E,t,tasks,seg,flash,shake,paused,mouse,keys={},focusM=false,useKeys=false;
-function reset(){lvl=1;bul=[];parts=[];P={x:W/2,y:H*.82,inv:0,lives:3,pow:1,lock:false,bombs:1,face:6,walk:0};E={x:W/2,y:150,a:0};t=0;seg=-1;tasks=[];flash=0;shake=0;paused=false;mouse={x:W/2,y:H*.82};LEVEL=null}
+function reset(){lvl=1;bul=[];parts=[];P={x:W/2,y:H*.82,inv:0,lives:3,pow:1,lock:false,bombs:1,face:12,ang:Math.PI/2*3,vx:0,vy:0,walk:0};E={x:W/2,y:150,a:0};t=0;seg=-1;tasks=[];flash=0;shake=0;paused=false;mouse={x:W/2,y:H*.82};LEVEL=null}
 reset();st='title';
 function nextLevel(){lvl++;bul=[];t=0;seg=-1;tasks=[];P.bombs=Math.min(MAX_BOMBS,P.bombs+1);P.pow=1;P.lock=false;P.inv=1;st='play';LEVEL=null}
 const enemy=()=>ENEMIES[(lvl-1)%ENEMIES.length];
@@ -165,9 +165,14 @@ function update(dt){
   if(kx||ky){useKeys=true;const l=Math.hypot(kx,ky);P.x+=kx/l*mx*dt;P.y+=ky/l*mx*dt;mouse={x:P.x,y:P.y}}
   else if(!useKeys){const dx=mouse.x-P.x,dy=mouse.y-P.y,d=Math.hypot(dx,dy);if(d>.5){const s=Math.min(d,mx*dt);P.x+=dx/d*s;P.y+=dy/d*s}}
   P.x=Math.max(8,Math.min(W-8,P.x));P.y=Math.max(8,Math.min(H-8,P.y));
-  // knight faces the way it moves (8 directions) and the walk cycle runs on distance covered; standing still settles the feet
-  const mvx=P.x-ox,mvy=P.y-oy,mv=Math.hypot(mvx,mvy);
-  if(mv>dt*30){P.face=(Math.round(Math.atan2(mvy,mvx)/(Math.PI/4))+8)%8;P.walk=(P.walk+mv/30)%1}
+  // knight faces the way it moves (16 facings). The heading comes from a smoothed velocity, so tiny mouse twitches and the
+  // last few pixels of catching up to the cursor don't spin him; he then turns toward it at a capped rate, and the sprite
+  // only switches facing once he's well past the halfway point between two (hysteresis), so it never flickers on a boundary
+  const mvx=P.x-ox,mvy=P.y-oy,mv=Math.hypot(mvx,mvy),vk=Math.min(1,dt*10);
+  if(dt>0){P.vx+=(mvx/dt-P.vx)*vk;P.vy+=(mvy/dt-P.vy)*vk}
+  if(Math.hypot(P.vx,P.vy)>70){let da=Math.atan2(P.vy,P.vx)-P.ang;da=Math.atan2(Math.sin(da),Math.cos(da));const tr=10*dt;P.ang+=Math.max(-tr,Math.min(tr,da))}
+  {const sp=2*Math.PI/HERO_DIRS;let d=P.ang-P.face*sp;d=Math.atan2(Math.sin(d),Math.cos(d));if(Math.abs(d)>sp*.65)P.face=((Math.round(P.ang/sp))%HERO_DIRS+HERO_DIRS)%HERO_DIRS}
+  if(mv>dt*30){P.walk=(P.walk+mv/30)%1}
   else{const tg=P.walk<.25?0:P.walk<.75?.5:1;P.walk+=(tg-P.walk)*Math.min(1,dt*12);if(P.walk>.999)P.walk=0}
   if(P.inv>0)P.inv-=dt;
   // clock and script
@@ -191,8 +196,8 @@ function update(dt){
 function updParts(dt){for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.l-=dt;if(p.l<=0){parts[i]=parts[parts.length-1];parts.pop()}}
   flash=Math.max(0,flash-dt*2.5);bombFx=Math.max(0,bombFx-dt*1.8);shake=Math.max(0,shake-dt*40)}
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
-// ---------- dungeon art, drawn once at load: hero sprites (8 facings x 8 walk frames) and the stone floor ----------
-const HERO_DIRS=8,HERO_FR=8,HERO_PX=44,HERO_RES=3,HERO_K=1,LIGHT=[-.6,-.8];
+// ---------- dungeon art, drawn once at load: hero sprites (16 facings x 8 walk frames) and the stone floor ----------
+const HERO_DIRS=16,HERO_FR=8,HERO_PX=44,HERO_RES=3,HERO_K=1,LIGHT=[-.6,-.8];
 const rot2=(v,a)=>{const c=Math.cos(a),s=Math.sin(a);return[v[0]*c-v[1]*s,v[0]*s+v[1]*c]};
 // where the torch flame sits, in the sprite's own frame (+x = facing)
 const torchTip=fr=>[9-Math.sin(fr/HERO_FR*2*Math.PI)*2.5,-11.5];
@@ -262,7 +267,7 @@ function core(){const e=enemy();if(e.spr){const k=ES/220*2,sz=e.spr.width/2;g.sa
 function hero(){if(P.inv>0&&Math.floor(P.inv*14)%2)return;const f=focusing(),fr=Math.round(P.walk*HERO_FR)%HERO_FR,sz=HERO_PX*HERO_K;
   g.drawImage(HERO[P.face][fr],P.x-sz/2,P.y-sz/2,sz,sz);
   // torch flame, drawn live so it flickers
-  const tp=rot2(torchTip(fr),P.face*Math.PI/4),tx=P.x+tp[0]*HERO_K,ty=P.y+tp[1]*HERO_K,fl=flick(),fr2=5+2*fl;g.save();g.globalCompositeOperation='lighter';
+  const tp=rot2(torchTip(fr),P.face*2*Math.PI/HERO_DIRS),tx=P.x+tp[0]*HERO_K,ty=P.y+tp[1]*HERO_K,fl=flick(),fr2=5+2*fl;g.save();g.globalCompositeOperation='lighter';
   const fg=g.createRadialGradient(tx,ty-.5,0,tx,ty,fr2);fg.addColorStop(0,'#fff4c0');fg.addColorStop(.35,'#ffb03a');fg.addColorStop(1,'rgba(255,80,20,0)');g.fillStyle=fg;g.beginPath();g.arc(tx,ty,fr2,0,7);g.fill();g.restore();
   g.save();g.translate(P.x,P.y);
   if(f){g.rotate(performance.now()/500);g.strokeStyle='#e8b04a';g.lineWidth=1.5;g.shadowColor='#e8b04a';g.shadowBlur=14;g.beginPath();g.arc(0,0,17,0,Math.PI*1.5);g.stroke();g.rotate(0)}
