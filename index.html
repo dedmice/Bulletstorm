@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bulletstorm</title>
-<meta name="claude:search" content="A browser bullet hell game where you cannot fight back and only dodge. Lead a small armoured knight with a torch across a dark dungeon floor, through rings of flaming boulders, spirals, expanding polygons and walls of bullets for 90 seconds a floor on three lives. Hold the mouse button to focus into slow motion, limited by a power bar, and right click to clear the screen. Dark dungeon crawler look with stone flagstones and torchlight, like a danmaku game set in a dungeon.">
+<meta name="claude:search" content="A browser bullet hell game where you cannot fight back and only dodge. Lead a small armoured knight with a torch across a dark dungeon floor, through rings of flaming boulders, spirals, expanding polygons and walls of bullets for 90 seconds a floor on three lives. Hold the mouse button to focus into slow motion, limited by a power bar, and hold right click to raise a shield that bounces boulders back. Dark dungeon crawler look with stone flagstones and torchlight, like a danmaku game set in a dungeon.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -41,8 +41,8 @@ aside small{display:block;margin-top:14px;font-size:13px}
     <dl>
       <dt>Move</dt><dd>Point the mouse. Your knight walks toward the cursor at a capped speed.</dd>
       <dt>Focus</dt><dd>Hold the left mouse button: slow motion, slower knight, hitbox shown. Uses the power bar: about 3 seconds when full.</dd>
-      <dt>Clear</dt><dd>Right click wipes every bullet off the screen. One per floor; unused clears carry over, up to 3.</dd>
-      <dt>Keys</dt><dd>WASD or arrows to move, Shift to focus, X or Space to clear.</dd>
+      <dt>Shield</dt><dd>Hold the right mouse button: your knight turns to face the monster and raises his shield, and boulders that hit its front half bounce away. Uses the shield bar: 5 seconds a floor, refilled only when the next floor starts.</dd>
+      <dt>Keys</dt><dd>WASD or arrows to move, Shift to focus, hold X or Space to shield.</dd>
       <dt>Pause</dt><dd>P or Esc.</dd>
       <dt>Test skip</dt><dd>N jumps ahead to the next wave, to try later patterns.</dd>
     </dl>
@@ -55,7 +55,7 @@ aside small{display:block;margin-top:14px;font-size:13px}
 <script>
 {
 const cv=document.getElementById('c'),g=cv.getContext('2d');
-const W=540,H=720,LEN=90,HIT_R=2.5,SPD=330,FSPD=140,SLOW=0.45,POW_USE=3,POW_FILL=20,MAX_BOMBS=3;
+const W=540,H=720,LEN=90,HIT_R=2.5,SPD=330,FSPD=140,SLOW=0.45,POW_USE=3,POW_FILL=20,SH_USE=5,SH_R=24;// shield: 5s per floor, refilled only when a floor starts; arc radius
 const COL={pink:'#ff3d8b',cyan:'#3df0ff',yel:'#ffd23d',vio:'#a66bff',org:'#ff8a3d',red:'#ff2a3d',blue:'#4d7dff',lime:'#a6ff3d',white:'#e8e8ff',mag:'#ff3df0',teal:'#3dffb8'};
 function fit(){const d=Math.min(devicePixelRatio||1,2);cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
 fit();
@@ -89,10 +89,10 @@ for(const e of ENEMIES){const im=new Image();im.onload=()=>{const c=document.cre
 // level backgrounds: index = level-1; null = no image yet
 const BGS=['bg/level1.jpg'];
 const BGI=BGS.map(src=>{if(!src)return null;const im=new Image();im.src=src;return im});
-let LEVEL=null,lvl=1,bombFx=0,st,bul,parts,P,E,t,tasks,seg,flash,shake,paused,mouse,keys={},focusM=false,useKeys=false;
-function reset(){lvl=1;bul=[];parts=[];P={x:W/2,y:H*.82,inv:0,lives:3,pow:1,lock:false,bombs:1,face:12,ang:Math.PI/2*3,vx:0,vy:0,walk:0};E={x:W/2,y:150,a:0};t=0;seg=-1;tasks=[];flash=0;shake=0;paused=false;mouse={x:W/2,y:H*.82};LEVEL=null}
+let LEVEL=null,lvl=1,shF=0,st,bul,parts,P,E,t,tasks,seg,flash,shake,paused,mouse,keys={},focusM=false,shieldM=false,useKeys=false;
+function reset(){lvl=1;bul=[];parts=[];P={x:W/2,y:H*.82,inv:0,lives:3,pow:1,lock:false,sh:1,face:12,ang:Math.PI/2*3,vx:0,vy:0,walk:0};E={x:W/2,y:150,a:0};t=0;seg=-1;tasks=[];flash=0;shake=0;paused=false;mouse={x:W/2,y:H*.82};LEVEL=null}
 reset();st='title';
-function nextLevel(){lvl++;bul=[];t=0;seg=-1;tasks=[];P.bombs=Math.min(MAX_BOMBS,P.bombs+1);P.pow=1;P.lock=false;P.inv=1;st='play';LEVEL=null}
+function nextLevel(){lvl++;bul=[];t=0;seg=-1;tasks=[];P.sh=1;P.pow=1;P.lock=false;P.inv=1;st='play';LEVEL=null}
 const enemy=()=>ENEMIES[(lvl-1)%ENEMIES.length];
 // ---------- firing helpers ----------
 const rnd=(a,b)=>a+Math.random()*(b-a);
@@ -154,19 +154,19 @@ const curLevel=()=>lvl===1?SEGS:(LEVEL||(LEVEL=genLevel(lvl)));
 // ---------- input ----------
 function toCv(e){const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)/b.width*W,y:(e.clientY-b.top)/b.height*H}}
 addEventListener('pointermove',e=>{mouse=toCv(e);useKeys=false});
-cv.addEventListener('pointerdown',e=>{e.preventDefault();mouse=toCv(e);useKeys=false;if(e.button===0)focusM=true;if(e.button===2)bomb();if(st!=='play'){focusM=false}});
-addEventListener('pointerup',e=>{if(e.button===0)focusM=false;if(st==='win'){nextLevel()}else if(st==='title'||st==='over'||st==='done'){reset();st='play'}else if(paused){paused=false}});
+cv.addEventListener('pointerdown',e=>{e.preventDefault();mouse=toCv(e);useKeys=false;if(e.button===0)focusM=true;if(e.button===2)shieldM=true;if(st!=='play'){focusM=false;shieldM=false}});
+addEventListener('pointerup',e=>{if(e.button===0)focusM=false;if(e.button===2)shieldM=false;if(st==='win'){nextLevel()}else if(st==='title'||st==='over'||st==='done'){reset();st='play'}else if(paused){paused=false}});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();
   const k=e.key.toLowerCase();if((k==='p'||k==='escape')&&st==='play')paused=!paused;if(k==='t'&&st==='play'&&!paused){if(lvl>=25){st='done';bul=[]}else nextLevel();return}// secret cheat, not shown to players
   if(k==='n'&&st==='play'&&!paused){t=Math.min(LEN-1,(Math.floor(t/SEGT)+1)*SEGT);bul.length=0}
-  if((k==='enter'||k===' ')&&st==='win'){nextLevel()}else if((k==='enter'||k===' ')&&st!=='play'){reset();st='play'}else if(k==='x'||k===' ')bomb()});
+  if((k==='enter'||k===' ')&&st==='win'){nextLevel()}else if((k==='enter'||k===' ')&&st!=='play'){reset();st='play'}});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
-addEventListener('blur',()=>{if(st==='play')paused=true;keys={};focusM=false});
+addEventListener('blur',()=>{if(st==='play')paused=true;keys={};focusM=false;shieldM=false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&st==='play')paused=true});
 const wantF=()=>focusM||keys.shift;
 const focusing=()=>st==='play'&&wantF()&&!P.lock&&P.pow>0;
-function bomb(){if(st!=='play'||paused||P.bombs<=0)return;P.bombs--;bombFx=1;shake=10;for(const b of bul)burst(b.x,b.y,COL[b.c],2,160);bul.length=0}
+const shielding=()=>st==='play'&&(shieldM||keys.x||keys[' '])&&P.sh>0;
 // ---------- update ----------
 function burst(x,y,c,n,s){for(let i=0;i<n;i++){const a=rnd(0,7),v=rnd(.2,1)*s;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:rnd(.3,.8),c})}}
 function update(dt){
@@ -174,6 +174,7 @@ function update(dt){
   // power bar: 3s of slow motion, 20s to refill, locked when empty until full
   if(f){P.pow=Math.max(0,P.pow-dt/POW_USE);if(P.pow<=0)P.lock=true}
   else{P.pow=Math.min(1,P.pow+dt/POW_FILL);if(P.lock&&P.pow>=1)P.lock=false}
+  const sd=shielding();if(sd)P.sh=Math.max(0,P.sh-dt/SH_USE);
   // player (real time, so focus is an advantage)
   let kx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),ky=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
   const mx=f?FSPD:SPD,ox=P.x,oy=P.y;
@@ -185,7 +186,9 @@ function update(dt){
   // only switches facing once he's well past the halfway point between two (hysteresis), so it never flickers on a boundary
   const mvx=P.x-ox,mvy=P.y-oy,mv=Math.hypot(mvx,mvy),vk=Math.min(1,dt*10);
   if(dt>0){P.vx+=(mvx/dt-P.vx)*vk;P.vy+=(mvy/dt-P.vy)*vk}
-  if(Math.hypot(P.vx,P.vy)>70){let da=Math.atan2(P.vy,P.vx)-P.ang;da=Math.atan2(Math.sin(da),Math.cos(da));const tr=10*dt;P.ang+=Math.max(-tr,Math.min(tr,da))}
+  // shield up: he turns to face the boss quickly, whichever way he walks
+  if(sd){let da=Math.atan2(E.y-P.y,E.x-P.x)-P.ang;da=Math.atan2(Math.sin(da),Math.cos(da));const tr=25*dt;P.ang+=Math.max(-tr,Math.min(tr,da))}
+  else if(Math.hypot(P.vx,P.vy)>70){let da=Math.atan2(P.vy,P.vx)-P.ang;da=Math.atan2(Math.sin(da),Math.cos(da));const tr=10*dt;P.ang+=Math.max(-tr,Math.min(tr,da))}
   {const sp=2*Math.PI/HERO_DIRS;let d=P.ang-P.face*sp;d=Math.atan2(Math.sin(d),Math.cos(d));if(Math.abs(d)>sp*.65)P.face=((Math.round(P.ang/sp))%HERO_DIRS+HERO_DIRS)%HERO_DIRS}
   if(mv>dt*30){P.walk=(P.walk+mv/30)%1}
   else{const tg=P.walk<.25?0:P.walk<.75?.5:1;P.walk+=(tg-P.walk)*Math.min(1,dt*12);if(P.walk>.999)P.walk=0}
@@ -201,6 +204,10 @@ function update(dt){
   for(let i=bul.length-1;i>=0;i--){const b=bul[i];
     if(b.cu){const c=Math.cos(b.cu*gdt),s=Math.sin(b.cu*gdt),vx=b.vx*c-b.vy*s;b.vy=b.vx*s+b.vy*c;b.vx=vx}
     b.x+=b.vx*gdt;b.y+=b.vy*gdt;
+    // shield: a boulder that meets the front half-circle while heading in bounces off it like a mirror
+    if(sd){const dx=b.x-P.x,dy=b.y-P.y,d=Math.hypot(dx,dy),rr=SH_R+b.r*.62;
+      if(d<rr&&d>SH_R-9-b.r&&b.vx*dx+b.vy*dy<0){let da=Math.atan2(dy,dx)-P.ang;da=Math.atan2(Math.sin(da),Math.cos(da));
+        if(Math.abs(da)<Math.PI/2){const nx=dx/d,ny=dy/d,dot=b.vx*nx+b.vy*ny;b.vx-=2*dot*nx;b.vy-=2*dot*ny;b.cu=0;b.acc=0;b.x=P.x+nx*(rr+.5);b.y=P.y+ny*(rr+.5);shF=1;burst(b.x,b.y,'#ffe6a8',2,90)}}}
     if(b.x<-30||b.x>W+30||b.y<-40||b.y>H+30){bul[i]=bul[bul.length-1];bul.pop();continue}
     if(P.inv<=0){const dx=b.x-P.x,dy=b.y-P.y,rr=b.r*.62+hr;if(dx*dx+dy*dy<rr*rr)hit=true}}
   if(hit){P.lives--;P.inv=2.4;flash=1;shake=14;burst(P.x,P.y,'#fff',60,380);
@@ -209,14 +216,14 @@ function update(dt){
   if(t>=LEN&&st==='play'){st=lvl>=25?'done':'win';for(const b of bul)burst(b.x,b.y,COL[b.c],1,120);bul=[]}
 }
 function updParts(dt){for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.l-=dt;if(p.l<=0){parts[i]=parts[parts.length-1];parts.pop()}}
-  flash=Math.max(0,flash-dt*2.5);bombFx=Math.max(0,bombFx-dt*1.8);shake=Math.max(0,shake-dt*40)}
+  flash=Math.max(0,flash-dt*2.5);shF=Math.max(0,shF-dt*4);shake=Math.max(0,shake-dt*40)}
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 // ---------- dungeon art, drawn once at load: hero sprites (16 facings x 8 walk frames) and the stone floor ----------
 const HERO_DIRS=16,HERO_FR=8,HERO_PX=44,HERO_RES=3,HERO_K=1,LIGHT=[-.6,-.8];
 const rot2=(v,a)=>{const c=Math.cos(a),s=Math.sin(a);return[v[0]*c-v[1]*s,v[0]*s+v[1]*c]};
 // where the torch flame sits, in the sprite's own frame (+x = facing)
 const torchTip=fr=>[9-Math.sin(fr/HERO_FR*2*Math.PI)*2.5,-11.5];
-function heroFrame(ang,fr){const S=HERO_PX*HERO_RES,c=mk(S,S),x=c.getContext('2d'),s=Math.sin(fr/HERO_FR*2*Math.PI);
+function heroFrame(ang,fr,sh){const S=HERO_PX*HERO_RES,c=mk(S,S),x=c.getContext('2d'),s=Math.sin(fr/HERO_FR*2*Math.PI);
   x.translate(S/2,S/2);x.scale(HERO_RES,HERO_RES);
   // soft ground shadow, cast down and right by a light from the top left
   for(const [r,a] of [[13,.16],[11,.2],[9,.22]]){x.fillStyle='rgba(0,0,0,'+a+')';x.beginPath();x.ellipse(3,4,r,r*.85,0,0,7);x.fill()}
@@ -237,7 +244,7 @@ function heroFrame(ang,fr){const S=HERO_PX*HERO_RES,c=mk(S,S),x=c.getContext('2d
   x.save();x.translate(rx+2,ry-.5);x.rotate(-.08);const bg=x.createLinearGradient(0,-1.4,0,1.4);bg.addColorStop(0,'#f4f7fb');bg.addColorStop(.5,'#b9c3cf');bg.addColorStop(1,'#56606c');
   x.fillStyle=bg;x.beginPath();x.moveTo(1,-1.1);x.lineTo(12,-1.1);x.lineTo(14.5,0);x.lineTo(12,1.1);x.lineTo(1,1.1);x.closePath();x.fill();
   x.fillStyle='#d8a648';x.fillRect(-.2,-3.2,1.6,6.4);x.fillStyle='#5a3a22';x.fillRect(-3,-.8,3,1.6);x.restore();
-  x.strokeStyle='#4a2f1a';x.lineWidth=1.8;x.lineCap='round';x.beginPath();x.moveTo(lx,ly);x.lineTo(lx+7,ly-1);x.stroke();
+  if(!sh){x.strokeStyle='#4a2f1a';x.lineWidth=1.8;x.lineCap='round';x.beginPath();x.moveTo(lx,ly);x.lineTo(lx+7,ly-1);x.stroke()}
   ball(lx,ly,2.7,'#c79a6c','#7d5a3a','#2e1e12');ball(rx,ry,2.7,'#c79a6c','#7d5a3a','#2e1e12');
   // steel pauldrons
   ball(.5,-8.3,4,'#eef2f6','#8d98a6','#2f353e');ball(.5,8.3,4,'#eef2f6','#8d98a6','#2f353e');
@@ -246,8 +253,15 @@ function heroFrame(ang,fr){const S=HERO_PX*HERO_RES,c=mk(S,S),x=c.getContext('2d
   x.strokeStyle='#a32a2e';x.lineWidth=2.2;x.beginPath();x.moveTo(-5.5,0);x.lineTo(2.5,0);x.stroke();
   x.strokeStyle='#ffffff99';x.lineWidth=.9;x.beginPath();x.moveTo(3.5,0);x.lineTo(7,0);x.stroke();
   x.strokeStyle='#14171c';x.lineWidth=1.1;x.beginPath();x.arc(1,0,5.2,-.75,-.15);x.stroke();x.beginPath();x.arc(1,0,5.2,.15,.75);x.stroke();
+
+  // shield raised: a curved crimson plate with a steel rim and gold boss, held out in front (torch tucked away)
+  if(sh){x.lineCap='butt';const R0=12.5;x.lineWidth=5.5;x.strokeStyle='#1a0d0d';x.beginPath();x.arc(-1,0,R0,-1.05,1.05);x.stroke();
+    x.lineWidth=4.2;x.strokeStyle=lin('#c4474a','#4a1216');x.beginPath();x.arc(-1,0,R0,-1,1);x.stroke();
+    x.lineWidth=1;x.strokeStyle='#d7dde4';x.beginPath();x.arc(-1,0,R0+2,-1,1);x.stroke();x.strokeStyle='#5b636e';x.beginPath();x.arc(-1,0,R0-2,-1,1);x.stroke();
+    ball(R0-1,0,2,'#fff1b8','#d8a648','#5a3a12')}
   return c}
 const HERO=Array.from({length:HERO_DIRS},(_,d)=>Array.from({length:HERO_FR},(_,f)=>heroFrame(d*2*Math.PI/HERO_DIRS,f)));
+const HERO_SH=Array.from({length:HERO_DIRS},(_,d)=>Array.from({length:HERO_FR},(_,f)=>heroFrame(d*2*Math.PI/HERO_DIRS,f,true)));
 function makeFloor(){const R=rng(4242),c=mk(W*2,H*2),x=c.getContext('2d');x.scale(2,2);x.fillStyle='#060509';x.fillRect(0,0,W,H);
   const stone=(x0,y0,w,h)=>{const v=22+R()*10,t=R()*4;x.fillStyle='rgb('+(v+t|0)+','+(v-1|0)+','+(v+5|0)+')';x.beginPath();x.roundRect(x0,y0,w,h,3);x.fill();
     // bevel: lit top and left edge, shadowed bottom and right
@@ -280,10 +294,14 @@ function core(){const e=enemy();if(e.spr){const k=ES/220*2,sz=e.spr.width/2;g.sa
     g.beginPath();for(let k=0;k<=n;k++){const a=k*2*Math.PI/n;k?g.lineTo(Math.cos(a)*r,Math.sin(a)*r):g.moveTo(Math.cos(a)*r,Math.sin(a)*r)}g.stroke()}
   g.restore()}
 function hero(){if(P.inv>0&&Math.floor(P.inv*14)%2)return;const f=focusing(),fr=Math.round(P.walk*HERO_FR)%HERO_FR,sz=HERO_PX*HERO_K;
-  g.drawImage(HERO[P.face][fr],P.x-sz/2,P.y-sz/2,sz,sz);
-  // torch flame, drawn live so it flickers
-  const tp=rot2(torchTip(fr),P.face*2*Math.PI/HERO_DIRS),tx=P.x+tp[0]*HERO_K,ty=P.y+tp[1]*HERO_K,fl=flick(),fr2=5+2*fl;g.save();g.globalCompositeOperation='lighter';
-  const fg=g.createRadialGradient(tx,ty-.5,0,tx,ty,fr2);fg.addColorStop(0,'#fff4c0');fg.addColorStop(.35,'#ffb03a');fg.addColorStop(1,'rgba(255,80,20,0)');g.fillStyle=fg;g.beginPath();g.arc(tx,ty,fr2,0,7);g.fill();g.restore();
+  const sd=shielding();g.drawImage((sd?HERO_SH:HERO)[P.face][fr],P.x-sz/2,P.y-sz/2,sz,sz);
+  // faint half-circle of light in front of him, a touch brighter for a moment when it turns a boulder
+  if(sd){g.save();g.globalCompositeOperation='lighter';g.lineCap='round';const a0=P.ang-Math.PI/2,a1=P.ang+Math.PI/2;
+    g.strokeStyle='rgba(255,220,150,'+(.07+.1*shF)+')';g.lineWidth=7;g.beginPath();g.arc(P.x,P.y,SH_R,a0,a1);g.stroke();
+    g.strokeStyle='rgba(255,236,190,'+(.3+.35*shF)+')';g.lineWidth=1.5;g.beginPath();g.arc(P.x,P.y,SH_R,a0,a1);g.stroke();g.restore()}
+  // torch flame, drawn live so it flickers (tucked away while the shield is up)
+  if(!sd){const tp=rot2(torchTip(fr),P.face*2*Math.PI/HERO_DIRS),tx=P.x+tp[0]*HERO_K,ty=P.y+tp[1]*HERO_K,fl=flick(),fr2=5+2*fl;g.save();g.globalCompositeOperation='lighter';
+  const fg=g.createRadialGradient(tx,ty-.5,0,tx,ty,fr2);fg.addColorStop(0,'#fff4c0');fg.addColorStop(.35,'#ffb03a');fg.addColorStop(1,'rgba(255,80,20,0)');g.fillStyle=fg;g.beginPath();g.arc(tx,ty,fr2,0,7);g.fill();g.restore()}
   g.save();g.translate(P.x,P.y);
   if(f){g.rotate(performance.now()/500);g.strokeStyle='#e8b04a';g.lineWidth=1.5;g.shadowColor='#e8b04a';g.shadowBlur=14;g.beginPath();g.arc(0,0,17,0,Math.PI*1.5);g.stroke();g.rotate(0)}
   g.shadowBlur=0;g.fillStyle='#fff';g.strokeStyle='#ff3d8b';g.lineWidth=1.5;g.beginPath();g.arc(0,0,HIT_R+(f?1:0),0,7);g.fill();g.stroke();g.restore()}
@@ -294,8 +312,9 @@ function hud(){g.font='700 15px Cinzel,serif';g.textBaseline='top';g.fillStyle='
   const bx=14,by=H-30,bw=150;g.textAlign='left';g.font='700 12px Cinzel,serif';const lk=P.lock,blink=lk&&Math.floor(performance.now()/250)%2;
   g.fillStyle=lk?'#ff3d8b':'#e8b04a';g.fillText(lk?'SLOW · RECHARGING':'SLOW',bx,by-16);g.fillStyle='#ffffff18';g.fillRect(bx,by,bw,8);
   g.fillStyle=lk?(blink?'#ff3d8b':'#a02a5c'):'#e8b04a';g.shadowColor=g.fillStyle;g.shadowBlur=focusing()?12:0;g.fillRect(bx,by,bw*P.pow,8);g.shadowBlur=0;
-  // screen clears
-  g.textAlign='right';g.fillStyle='#3df0ff';g.fillText('CLEAR',W-14,by-16);for(let i=0;i<MAX_BOMBS;i++){const x=W-20-i*20,on=i<P.bombs;g.beginPath();g.arc(x,by+4,6,0,7);g.strokeStyle=on?'#3df0ff':'#3a3533';g.lineWidth=1.5;g.stroke();if(on){g.fillStyle='#3df0ff';g.beginPath();g.arc(x,by+4,3,0,7);g.fill()}}
+  // shield bar: drains while held, refills only when the next floor starts
+  {const sx=W-14-bw,e=P.sh<=0;g.textAlign='right';g.fillStyle=e?'#7a6f66':'#f2d9a8';g.fillText(e?'SHIELD · NEXT FLOOR':'SHIELD',W-14,by-16);g.fillStyle='#ffffff18';g.fillRect(sx,by,bw,8);
+    g.fillStyle='#f2d9a8';g.shadowColor='#f2d9a8';g.shadowBlur=shielding()?12:0;g.fillRect(sx+bw*(1-P.sh),by,bw*P.sh,8);g.shadowBlur=0}
   g.fillStyle='#ffffff22';g.fillRect(0,H-4,W,4);g.fillStyle='#e8b04a';g.fillRect(0,H-4,W*Math.min(1,t/LEN),4)}
 function center(a,b,c){g.fillStyle='rgba(8,6,6,.74)';g.fillRect(0,0,W,H);g.textAlign='center';g.textBaseline='middle';g.fillStyle='#f2d9a8';g.font='900 40px Cinzel,serif';g.fillText(a,W/2,H/2-40);
   g.font='600 17px Inter,sans-serif';g.fillStyle='#d6cbbb';g.fillText(b,W/2,H/2+10);g.fillStyle='#e8b04a';g.fillText(c,W/2,H/2+44)}
@@ -305,14 +324,13 @@ function draw(){g.save();if(shake)g.translate(rnd(-shake,shake)*.5,rnd(-shake,sh
   for(const p of parts){g.globalAlpha=Math.max(0,p.l*1.4);g.fillStyle=p.c;g.fillRect(p.x-1.5,p.y-1.5,3,3)}g.globalAlpha=1;g.globalCompositeOperation='source-over';
   if(st==='play'||st==='win'||st==='done')hero();
   if(st!=='play'&&st!=='title'||st==='play')hud();
-  if(bombFx){g.strokeStyle='rgba(61,240,255,'+bombFx+')';g.lineWidth=6;g.beginPath();g.arc(P.x,P.y,(1-bombFx)*900,0,7);g.stroke();g.fillStyle='rgba(61,240,255,'+bombFx*.18+')';g.fillRect(0,0,W,H)}
   if(flash){g.fillStyle='rgba(220,40,50,'+flash*.35+')';g.fillRect(0,0,W,H)}
   if(st==='play'&&!useKeys){g.strokeStyle='#ffffff55';g.lineWidth=1;g.beginPath();g.arc(mouse.x,mouse.y,6,0,7);g.stroke()}
   g.restore();
   if(st==='title')center('BULLETSTORM','No fighting back. 25 dungeon floors of 1:30 on 3 lives.','Click to enter the dungeon');
   if(paused)center('PAUSED','Hold the mouse button to focus.','Click or press P to resume');
   if(st==='over')center('YOU FELL','You lasted '+Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')+' on floor '+lvl+'.','Click to try again');
-  if(st==='win')center('FLOOR '+lvl+' CLEAR','Next up: '+ENEMIES[lvl%ENEMIES.length].name+(P.bombs<MAX_BOMBS?' · +1 clear':''),'Click to descend to floor '+(lvl+1));
+  if(st==='win')center('FLOOR '+lvl+' CLEAR','Next up: '+ENEMIES[lvl%ENEMIES.length].name+' · shield restored','Click to descend to floor '+(lvl+1));
   if(st==='done')center('DUNGEON CLEARED','All 25 floors cleared with '+P.lives+(P.lives>1?' lives':' life')+' left.','Click to start a new run')}
 let last=performance.now();
 function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(st==='play'&&!paused)update(dt);if(!paused)updParts(dt);draw();requestAnimationFrame(loop)}
