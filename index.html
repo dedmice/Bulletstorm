@@ -43,6 +43,7 @@ aside small{display:block;margin-top:14px;font-size:13px}
       <dt>Focus</dt><dd>Hold the left mouse button: slow motion, slower knight, hitbox shown. Uses the power bar: about 3 seconds when full.</dd>
       <dt>Shield</dt><dd>Hold the right mouse button: your knight turns to face the monster and raises his shield, and boulders that hit its front half bounce away. Uses the shield bar: 2.5 seconds a floor, refilled only when the next floor starts.</dd>
       <dt>Keys</dt><dd>WASD or arrows to move, Shift to focus, hold X or Space to shield.</dd>
+      <dt>Intro</dt><dd>A short intro plays before your first run. Skip or Esc jumps straight to floor 1.</dd>
       <dt>Pause</dt><dd>P or Esc.</dd>
       <dt>Test skip</dt><dd>N jumps ahead to the next wave, to try later patterns.</dd>
     </dl>
@@ -151,16 +152,26 @@ function genLevel(L){const R=rng(L*9973+17),keys=Object.keys(FACT).filter(k=>(k!
     const seed=Math.floor(R()*1e9);
     return()=>{const r=rng(seed),p=pal();return pick.flatMap((x,i)=>FACT[x](I,p[i%3],r))}})}
 const curLevel=()=>lvl===1?SEGS:(LEVEL||(LEVEL=genLevel(lvl)));
+// ---------- intro movie: plays once, when the first run starts from the title screen ----------
+let introOn=false,introSeen=false;
+function begin(){if(st==='title'&&!introSeen){playIntro();return}reset();st='play'}
+function playIntro(){introSeen=introOn=true;focusM=shieldM=false;keys={};const f=document.createElement('iframe');f.id='intro';f.src='intro.html?embed';f.title='Intro';
+  f.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0;z-index:50;background:#07050f';document.body.appendChild(f);f.onload=()=>{try{f.contentWindow.focus()}catch(e){}};
+  // safety net: never leave the player stuck behind the intro
+  introTimer=setTimeout(endIntro,30000)}
+let introTimer=0;
+function endIntro(){if(!introOn)return;introOn=false;clearTimeout(introTimer);document.getElementById('intro')?.remove();focusM=shieldM=false;keys={};reset();st='play';cv.focus?.()}
+addEventListener('message',e=>{if(e.data&&e.data.bulletstorm==='intro-done')endIntro()});
 // ---------- input ----------
 function toCv(e){const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)/b.width*W,y:(e.clientY-b.top)/b.height*H}}
 addEventListener('pointermove',e=>{mouse=toCv(e);useKeys=false});
 cv.addEventListener('pointerdown',e=>{e.preventDefault();mouse=toCv(e);useKeys=false;if(e.button===0)focusM=true;if(e.button===2)shieldM=true;if(st!=='play'){focusM=false;shieldM=false}});
-addEventListener('pointerup',e=>{if(e.button===0)focusM=false;if(e.button===2)shieldM=false;if(st==='win'){nextLevel()}else if(st==='title'||st==='over'||st==='done'){reset();st='play'}else if(paused){paused=false}});
+addEventListener('pointerup',e=>{if(introOn)return;if(e.button===0)focusM=false;if(e.button===2)shieldM=false;if(st==='win'){nextLevel()}else if(st==='title'||st==='over'||st==='done'){begin()}else if(paused){paused=false}});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();
+addEventListener('keydown',e=>{if(introOn)return;keys[e.key.toLowerCase()]=true;if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();
   const k=e.key.toLowerCase();if((k==='p'||k==='escape')&&st==='play')paused=!paused;if(k==='t'&&st==='play'&&!paused){if(lvl>=25){st='done';bul=[]}else nextLevel();return}// secret cheat, not shown to players
   if(k==='n'&&st==='play'&&!paused){t=Math.min(LEN-1,(Math.floor(t/SEGT)+1)*SEGT);bul.length=0}
-  if((k==='enter'||k===' ')&&st==='win'){nextLevel()}else if((k==='enter'||k===' ')&&st!=='play'){reset();st='play'}});
+  if((k==='enter'||k===' ')&&st==='win'){nextLevel()}else if((k==='enter'||k===' ')&&st!=='play'){begin()}});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 addEventListener('blur',()=>{if(st==='play')paused=true;keys={};focusM=false;shieldM=false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&st==='play')paused=true});
